@@ -26,7 +26,7 @@ export function terminal(board) {
   return null;
 }
 
-function canMate(chess, colour) {
+function hasMatingMaterial(chess, colour) {
   const pieces = chess.board().flat().filter(piece => piece && piece.type !== 'k');
   const own = pieces.filter(piece => piece.color === colour);
   const other = pieces.filter(piece => piece.color !== colour);
@@ -40,6 +40,19 @@ function canMate(chess, colour) {
   }
   if (own.length > 1) return true;
   return other.some(({ type }) => type !== 'q');
+}
+
+function canMate(chess, colour) {
+  // A forced reply can remove the last mating piece before it can be used.
+  while (true) {
+    const ending = terminal(chess);
+    if (ending) return ending.result === win(colour);
+    if (!hasMatingMaterial(chess, colour)) return false;
+
+    const moves = chess.moves();
+    if (moves.length > 1) return true;
+    chess.move(moves[0]);
+  }
 }
 
 export function timeExpired(game, now) {

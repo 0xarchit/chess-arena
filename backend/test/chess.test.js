@@ -23,6 +23,9 @@ test('server clocks charge only the active player and preserve zero on timeout',
   assert.deepEqual(timeExpired(game, 3000), { result: '0-1', reason: 'TIMEOUT' });
   game.fen = '7k/8/8/8/8/8/R7/K7 w - - 0 1';
   assert.deepEqual(timeExpired(game, 3000), { result: DRAW, reason: 'TIMEOUT' });
+  game.fen = '8/8/8/8/8/8/r1k5/K7 w - - 0 1';
+  assert.deepEqual(new Chess(game.fen).moves(), ['Kxa2']);
+  assert.deepEqual(timeExpired(game, 3000), { result: DRAW, reason: 'TIMEOUT' });
   game.clocks.lastMoveAt = null;
   assert.deepEqual(timeExpired(game, 3000), { result: '*', reason: 'ABORT' });
 });
