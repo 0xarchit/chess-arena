@@ -1,4 +1,12 @@
 .frame { position: relative; min-width: 0; container-type: inline-size; }
+.frame[data-board-theme="walnut"] {
+  --light-sq: #e7c9a1;
+  --dark-sq: #976e50;
+}
+.frame[data-board-theme="slate"] {
+  --light-sq: #dce5ea;
+  --dark-sq: #728f9e;
+}
 .board {
   aspect-ratio: 1;
   width: 100%;
@@ -25,7 +33,7 @@
 }
 .square:focus-visible { outline: 3px solid #ffe47b; outline-offset: -3px; z-index: 1; }
 .square:not([aria-disabled="true"]) { cursor: pointer; }
-.light { --square: var(--light-sq, #eeeed2); color: #466053; }
+.light { --square: var(--light-sq, #eeeed2); color: #35463d; }
 .dark { --square: var(--dark-sq, #769656); color: #f7efd8; }
 .lastMove { --highlight: #e8be4866; }
 .selected { --highlight: #d4a22ca8; }

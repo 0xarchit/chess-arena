@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { post } from '../api/client.js'
-import { BoardTable, Connection, Countdown, MoveSheet } from '../components/LiveMatch.jsx'
+import { BoardTable, Connection, Countdown } from '../components/LiveMatch.jsx'
+import { MoveHistory, PlaybackBar } from '../components/MatchPlayback.jsx'
+import { BoardTools, GameLinks, useBoardSettings } from '../components/MatchTools.jsx'
+import { playbackPosition } from '../components/matchPlayback.js'
 import { ErrorState, LoadingState } from '../components/States.jsx'
 import useLiveRoom from '../hooks/useLiveRoom.js'
 import styles from '../components/LiveMatch.module.css'
@@ -16,6 +19,7 @@ const reasons = {
 const escape = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" }
 const chatText = text => text.replace(/&(amp|lt|gt|quot|#39);/g, part => escape[part])
 const statusLabel = { ACTIVE: 'In play', WAITING: 'Waiting for players', FINISHED: 'Finished', ABORTED: 'Aborted', VOIDED: 'Voided' }
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
 function GameResult({ game, retry, pending, connection, error }) {
   const dialog = useRef(null)
@@ -56,29 +60,46 @@ function Chat({ game, command, disabled }) {
   const [draft, setDraft] = useState('')
   const enabled = !disabled && !game.chatDisabled && game.status === 'ACTIVE'
   const list = useRef(null)
+  const follow = useRef(true)
+  const messageCount = game.chat?.length ?? 0
   useEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [game.chat?.length])
+    if (list.current && follow.current) list.current.scrollTop = list.current.scrollHeight
+  }, [messageCount])
   async function submit(event) {
     event.preventDefault()
     const text = draft.trim()
-    if (text && await command('chat:message', { text })) setDraft('')
+    if (text && await command('chat:message', { text })) {
+      setDraft('')
+      if (list.current) list.current.scrollTop = list.current.scrollHeight
+      follow.current = true
+    }
   }
 
   return (
-    <section className="card">
-      <div className={styles.actions}>
+    <section className={styles.panel} aria-label="Game chat">
+      <header className={styles.panelHeader}>
         <h2>Game chat</h2>
         {game.status === 'ACTIVE' && (
-          <button className="btn ghost" type="button" disabled={disabled}
+          <button className={styles.chatToggle} type="button" disabled={disabled}
             onClick={() => void command('chat:toggle', { disabled: !game.chatDisabled })}>
             {game.chatDisabled ? 'Enable chat' : 'Disable chat'}
           </button>
         )}
-      </div>
-      {!game.chat?.length && <p className={styles.hint}>{game.chatDisabled ? 'Chat is disabled.' : 'No messages yet.'}</p>}
-      <ul className={styles.chatList} ref={list} aria-live="polite">
-        {game.chat?.map(message => <li key={message._id}><strong>{message.username}</strong> {chatText(message.text)}</li>)}
+      </header>
+      {!messageCount && <p className={styles.emptyNote}>{game.chatDisabled ? 'Chat is disabled.' : 'No messages yet.'}</p>}
+      <ul className={styles.chatList} ref={list} aria-live="polite"
+        onScroll={({ currentTarget }) => {
+          follow.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 28
+        }}>
+        {game.chat?.map(message => (
+          <li key={message._id}>
+            <div className={styles.messageMeta}>
+              <strong>{message.username}</strong>
+              {message.at && <time dateTime={message.at}>{timeFormat.format(new Date(message.at))}</time>}
+            </div>
+            <p>{chatText(message.text)}</p>
+          </li>
+        ))}
       </ul>
       {game.status === 'ACTIVE' && !game.chatDisabled && (
         <form className={styles.form} onSubmit={submit}>
@@ -107,7 +128,7 @@ function Report({ opponent, game }) {
     }
   }
   return (
-    <details>
+    <details className={styles.report}>
       <summary>Report player</summary>
       {feedback && <p role={feedback.sent ? 'status' : 'alert'}>{feedback.message}</p>}
       {!feedback?.sent && (
@@ -128,7 +149,8 @@ function Match({ id, spectator }) {
   const game = room.state
   const [orientation, setOrientation] = useState(null)
   const [confirm, setConfirm] = useState(null)
-  const [submittingMove, setSubmittingMove] = useState(false)
+  const [cursor, setCursor] = useState(null)
+  const [settings, setSettings] = useBoardSettings()
 
   if (!game) {
     return room.error
@@ -138,40 +160,66 @@ function Match({ id, spectator }) {
   const flipped = orientation ?? game.colour === 'b'
   const final = finalStatuses.includes(game.status)
   const ready = room.connection === 'connected' && !room.pending
+  const position = playbackPosition(game, cursor)
   const opponent = game.colour === 'w' ? game.black : game.white
-  const canMove = !spectator && game.status === 'ACTIVE' && game.turn === game.colour && ready
+  const liveTurn = !spectator && game.status === 'ACTIVE' && game.turn === game.colour
+  const canMove = liveTurn && ready && !position.viewingHistory
   const opponentClaim = game.opponentDisconnectedAt ? new Date(game.opponentDisconnectedAt).getTime() + 60000 : null
   const resultText = final ? `${statusLabel[game.status]}${game.result && game.result !== '*' ? ` · ${game.result}` : ''}` : statusLabel[game.status]
 
-  async function playMove(uci, promotion) {
-    setSubmittingMove(true)
-    try { await room.move(uci, promotion) } finally { setSubmittingMove(false) }
+  function selectPosition(ply) {
+    const next = Math.max(0, Math.min(ply, position.total))
+    setCursor(next === position.total ? null : next)
   }
 
   return (
-    <div>
+    <div className={styles.room}>
       <header className={styles.heading}>
         <div>
-          <p><Link to="/">Play</Link> / {spectator ? 'Spectating' : 'Game room'}</p>
-          <h1>{game.timeControl?.label ?? 'Chess'} {game.rated ? 'rated' : 'casual'} game</h1>
+          <nav className={styles.crumbs} aria-label="Breadcrumb">
+            <Link to="/">Lobby</Link><span aria-hidden="true">/</span>
+            <span aria-current="page">{spectator ? 'Spectating' : 'Game room'}</span>
+          </nav>
+          <h1 aria-label={`${game.white.username} versus ${game.black.username}`}>
+            <span>{game.white.username}</span>
+            <span className={styles.versus}>vs</span>
+            <span>{game.black.username}</span>
+          </h1>
         </div>
-        <div className={styles.actions}>
+        <div className={styles.matchMeta}>
+          <span className={styles.format}>{game.timeControl?.label ?? 'Chess'} · {game.rated ? 'Rated' : 'Casual'}</span>
           <Connection connection={room.connection} />
-          {spectator && <span className={styles.hint}>{game.viewers ?? 0} watching</span>}
-          <button className="btn ghost" type="button" onClick={() => setOrientation(!flipped)}>Flip board</button>
+          {spectator && <span className={styles.audience}>{game.viewers ?? 0} watching</span>}
         </div>
       </header>
       <div className={styles.layout}>
-        <BoardTable game={game} canMove={canMove} pending={submittingMove} move={playMove} flipped={flipped} />
+        <div className={styles.boardColumn}>
+          <div className={styles.boardSurface}>
+            <div className={styles.boardTop}>
+              <div className={styles.boardStatus} role="status">
+                {liveTurn && ready && (position.viewingHistory ? 'Your turn · Return live' : 'Your turn')}
+                {!liveTurn && game.status === 'ACTIVE' && `${game.turn === 'w' ? 'White' : 'Black'} to move`}
+                {liveTurn && !ready && (room.pending ? 'Sending action…' : 'Waiting for connection')}
+                {game.status !== 'ACTIVE' && statusLabel[game.status]}
+              </div>
+              <BoardTools settings={settings} setSettings={setSettings} onFlip={() => setOrientation(!flipped)} />
+            </div>
+            <BoardTable game={game} position={position} settings={settings} canMove={canMove}
+              pending={room.pending} move={room.move} flipped={flipped} />
+            <PlaybackBar position={position} ended={final} selectPosition={selectPosition} liveTurn={liveTurn} />
+          </div>
+        </div>
         <aside className={styles.sidebar}>
-          <section className="card">
-            <h2>{resultText}</h2>
+          <section className={styles.panel} aria-labelledby="live-status-title">
+            <header className={styles.panelHeader}>
+              <h2 id="live-status-title">{final ? 'Result' : spectator ? 'Game status' : 'Match controls'}</h2>
+              <span>{resultText}</span>
+            </header>
             {room.error && <p className={styles.notice} role="alert">{room.error}</p>}
             {room.connection === 'offline' && <button className="btn" type="button" onClick={room.retry}>Reconnect</button>}
             {game.status === 'WAITING' && <p className={styles.hint}>The board opens when both players join.</p>}
-            {game.status === 'ACTIVE' && (
-              <p className={styles.hint}>{game.turn === 'w' ? 'White' : 'Black'} to move{canMove ? ' · Your turn' : ''}</p>
-            )}
+            {spectator && !final && <p className={styles.hint}>Watch each move as it happens, or select an earlier move to replay.</p>}
+            {final && game.reason && <p className={styles.hint}>{reasons[game.reason] ?? resultText}</p>}
             {!final && game.moveNo === 0 && game.deadlineAt && (
               <Countdown date={game.deadlineAt} game={game}>{seconds => <p className={styles.hint}>Opening window: {seconds}s</p>}</Countdown>
             )}
@@ -220,11 +268,9 @@ function Match({ id, spectator }) {
             {!spectator && final && <GameResult game={game} pending={room.pending} connection={room.connection} error={room.error}
               retry={() => room.command('game:rematch')} />}
           </section>
-          <section className="card">
-            <h2>Moves</h2>
-            <MoveSheet moves={game.moves} />
-          </section>
+          <MoveHistory moves={game.moves} position={position} selectPosition={selectPosition} />
           {!spectator && <Chat game={game} command={room.command} disabled={!ready} />}
+          <GameLinks id={id} final={final} status={game.status} canReview={game.status === 'FINISHED'} spectator={spectator} />
           {!spectator && opponent && <Report opponent={opponent} game={game} />}
         </aside>
       </div>

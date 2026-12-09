@@ -6,7 +6,18 @@ const pieceGlyph = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' 
 const pieceName = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' }
 const directions = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
 
-export default function ChessBoard({ fen, orientation = 'white', onMove, readOnly = false, lastMove, pendingMove = false }) {
+export default function ChessBoard({
+  fen,
+  orientation = 'white',
+  onMove,
+  readOnly = false,
+  lastMove,
+  pendingMove = false,
+  theme = 'olive',
+  showCoordinates = true,
+  showHints = true,
+  showLastMove = true,
+}) {
   const [selection, setSelection] = useState(null)
   const [promotion, setPromotion] = useState(null)
   const [focused, setFocused] = useState(0)
@@ -55,6 +66,11 @@ export default function ChessBoard({ fen, orientation = 'white', onMove, readOnl
   }
 
   function navigate(event, index) {
+    if (event.key === 'Escape' && interactive && selected && !choices) {
+      event.stopPropagation()
+      setSelection(null)
+      return
+    }
     const direction = directions[event.key]
     if (!direction) return
     event.preventDefault()
@@ -64,10 +80,10 @@ export default function ChessBoard({ fen, orientation = 'white', onMove, readOnl
   }
 
   return (
-    <div className={styles.frame}>
+    <div className={styles.frame} data-board-theme={theme}>
       <div className={styles.board} aria-label={flip ? 'Chessboard, Black side' : 'Chessboard, White side'} role="group" aria-busy={pendingMove}>
         {grid.map(({ row, col, square, piece }, i) => {
-          const highlighted = lastMove?.from === square || lastMove?.to === square
+          const highlighted = showLastMove && (lastMove?.from === square || lastMove?.to === square)
           const inCheck = piece?.type === 'k' && piece.color === checked
           const target = legal.some(move => move.to === square)
           const className = [
@@ -94,9 +110,9 @@ export default function ChessBoard({ fen, orientation = 'white', onMove, readOnl
                 if (!choices) consider(event.dataTransfer.getData('text/plain'), square)
               }}
             >
-              {col === 0 && <span className={styles.rank} aria-hidden="true">{square[1]}</span>}
-              {row === 7 && <span className={styles.file} aria-hidden="true">{square[0]}</span>}
-              {target && <span className={piece ? styles.capture : styles.dot} aria-hidden="true" />}
+              {showCoordinates && col === 0 && <span className={styles.rank} aria-hidden="true">{square[1]}</span>}
+              {showCoordinates && row === 7 && <span className={styles.file} aria-hidden="true">{square[0]}</span>}
+              {showHints && target && <span className={piece ? styles.capture : styles.dot} aria-hidden="true" />}
               {piece && <span className={piece.color === 'w' ? styles.whitePiece : styles.blackPiece} aria-hidden="true">{pieceGlyph[piece.type]}</span>}
             </button>
           )
