@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
+import { USE_MOCK } from '../api/client.js'
 
 export default function Login() {
   const { login } = useSession()
   const navigate = useNavigate()
   const location = useLocation()
 
-  const [form, setForm] = useState({ username: '', password: '' })
+  const [form, setForm] = useState({ email: '', password: '' })
   const [show, setShow] = useState(false)
   const [pending, setPending] = useState(false)
   const [fieldErrors, setFieldErrors] = useState({})
@@ -17,7 +18,9 @@ export default function Login() {
 
   function validate() {
     const errs = {}
-    if (!form.username.trim()) errs.username = 'Enter your username or email.'
+    if (!form.email.trim() || (!USE_MOCK && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()))) {
+      errs.email = USE_MOCK ? 'Enter your username or email.' : 'Enter a valid email address.'
+    }
     if (!form.password) errs.password = 'Enter your password.'
     setFieldErrors(errs)
     return Object.keys(errs).length === 0
@@ -29,7 +32,7 @@ export default function Login() {
     if (!validate()) return
     setPending(true)
     try {
-      await login(form.username.trim(), form.password)
+      await login(form.email.trim(), form.password)
       navigate(location.state?.from || '/', { replace: true })
     } catch (err) {
       setApiError(err.message || 'Sign-in failed. Please try again.')
@@ -48,14 +51,15 @@ export default function Login() {
       {apiError && <div className="form-error" role="alert">{apiError}</div>}
       <form className="card" onSubmit={onSubmit} noValidate>
         <div className="field">
-          <label htmlFor="login-username">Username or email</label>
+          <label htmlFor="login-email">{USE_MOCK ? 'Username or email' : 'Email'}</label>
           <input
-            id="login-username"
+            id="login-email"
+            type={USE_MOCK ? 'text' : 'email'}
             autoComplete="username"
-            value={form.username}
-            onChange={set('username')}
+            value={form.email}
+            onChange={set('email')}
           />
-          <span className="error">{fieldErrors.username || ''}</span>
+          <span className="error">{fieldErrors.email || ''}</span>
         </div>
         <div className="field">
           <label htmlFor="login-password">Password</label>
@@ -85,10 +89,10 @@ export default function Login() {
       <p style={{ textAlign: 'center', marginTop: '1rem' }}>
         New here? <Link to="/signup">Create an account</Link>
       </p>
-      <p style={{ textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.85rem' }}>
+      {USE_MOCK && <p style={{ textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.85rem' }}>
         Demo account: <code>riya</code> / <code>Demo@1234</code> (any of the 8 seeded
         names works)
-      </p>
+      </p>}
     </div>
   )
 }

@@ -1,0 +1,61 @@
+.frame { position: relative; min-width: 0; container-type: inline-size; }
+.board {
+  aspect-ratio: 1;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  overflow: hidden;
+  border-radius: var(--radius, 8px);
+  box-shadow: 0 12px 32px #0005;
+}
+.square {
+  appearance: none;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--square);
+  box-shadow: inset 0 0 0 100vw var(--highlight, transparent);
+  cursor: default;
+  touch-action: manipulation;
+}
+.square:focus-visible { outline: 3px solid #ffe47b; outline-offset: -3px; z-index: 1; }
+.square:not([aria-disabled="true"]) { cursor: pointer; }
+.light { --square: var(--light-sq, #eeeed2); color: #466053; }
+.dark { --square: var(--dark-sq, #769656); color: #f7efd8; }
+.lastMove { --highlight: #e8be4866; }
+.selected { --highlight: #d4a22ca8; }
+.check { --highlight: #dd4358a8; }
+.whitePiece, .blackPiece {
+  position: relative;
+  font: 400 8.9cqi/1 'Segoe UI Symbol', 'Noto Sans Symbols 2', serif;
+}
+.whitePiece { color: #fff8e6; -webkit-text-stroke: .028em #28231d; text-shadow: 0 .04em #171612; }
+.blackPiece { color: #171d19; -webkit-text-stroke: .012em #fcf4dc7d; text-shadow: 0 .035em #071008; }
+.rank, .file { position: absolute; font: 700 2.45cqi/1 system-ui, sans-serif; }
+.rank { left: 6%; top: 6%; }
+.file { bottom: 6%; right: 6%; }
+.dot, .capture { position: absolute; border-radius: 50%; background: #172d3360; }
+.dot { width: 26%; height: 26%; }
+.capture { inset: 6%; background: transparent; box-shadow: inset 0 0 0 4px #172d3377; }
+.promotion {
+  z-index: 2;
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: .7rem;
+  text-align: center;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 0 0 100vmax #0008;
+  background: var(--surface, #202020);
+}
+.options { display: flex; gap: .25rem; }
+.options button { min-width: 2.4rem; font: 1.45rem/1 'Segoe UI Symbol', serif; padding: .4rem; justify-content: center; }
+.unavailable { aspect-ratio: 1; display: grid; place-items: center; background: var(--surface, #202020); }

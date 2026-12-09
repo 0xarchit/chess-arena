@@ -52,7 +52,7 @@ export default function Leaderboard() {
           loading={loading}
           error={error}
           onRetry={load}
-          skeleton={<SkeletonTable rows={8} cols={4} />}
+          skeleton={<SkeletonTable rows={8} cols={3} />}
           empty={data && data.items.length === 0 ? <EmptyState title="No players ranked yet" /> : null}
         >
           {data && (
@@ -64,7 +64,6 @@ export default function Leaderboard() {
                       <th>#</th>
                       <th>Player</th>
                       <th>{category} rating</th>
-                      <th>W / L / D</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -85,10 +84,7 @@ export default function Leaderboard() {
                             {u.username}
                           </Link>
                         </td>
-                        <td className="mono" style={{ fontWeight: 700 }}>{u.ratings[category]}</td>
-                        <td className="mono" style={{ color: 'var(--text-dim)' }}>
-                          {u.stats.wins} / {u.stats.losses} / {u.stats.draws}
-                        </td>
+                        <td className="mono" style={{ fontWeight: 700 }}>{u.rating ?? u.ratings?.[category]}</td>
                       </tr>
                     ))}
                   </tbody>

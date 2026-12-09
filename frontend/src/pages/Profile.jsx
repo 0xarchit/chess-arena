@@ -121,7 +121,7 @@ export default function Profile() {
             {profile.username}
           </h1>
           <p style={{ margin: '0.2rem 0 0', color: 'var(--text-dim)', fontSize: '0.9rem' }}>
-            {total} rated games · joined the arena
+            {total} games against players · joined the arena
           </p>
         </div>
       </div>
@@ -142,7 +142,7 @@ export default function Profile() {
           <div className="sub">unrated</div>
         </div>
         <div className="card stat-card">
-          <div className="label">Rated record</div>
+          <div className="label">Player record</div>
           <div className="value" style={{ fontSize: '1.1rem' }}>
             {stats.wins}W / {stats.losses}L / {stats.draws}D
           </div>
@@ -212,20 +212,19 @@ export default function Profile() {
                   return (
                     <tr key={g.id}>
                       <td>
-                        <span className={won ? 'result-win' : drew ? 'result-draw' : 'result-loss'}>
-                          {won ? 'Win' : drew ? 'Draw' : 'Loss'}
+                        <span className={won ? 'result-win' : drew || !g.result || g.result === '*' ? 'result-draw' : 'result-loss'}>
+                          {g.status === 'VOIDED' ? 'Voided' : g.status === 'ABORTED' ? 'Aborted' : won ? 'Win' : drew ? 'Draw' : 'Loss'}
                         </span>
                       </td>
                       <td>
-                        <Link to={`/u/${opp}`}>{opp}</Link>
+                        {g.mode === 'AI' ? opp : <Link to={`/u/${opp}`}>{opp}</Link>}
                       </td>
                       <td>{g.timeControl}</td>
-                      <td>{g.moves}</td>
+                      <td>{g.moves ?? '—'}</td>
                       <td>{g.rated ? 'Rated' : 'Casual'}</td>
                       <td style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>{g.endReason}</td>
                       <td>
-                        <Link to={`/review/${g.id}`}>Review</Link>
-                        {' · '}
+                        {g.status !== 'ABORTED' && <><Link to={`/review/${g.id}`}>Review</Link>{' · '}</>}
                         <a
                           href="#"
                           onClick={(e) => { e.preventDefault(); downloadPgn(g.id) }}

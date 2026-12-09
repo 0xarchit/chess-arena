@@ -5,13 +5,6 @@ import { Link } from 'react-router-dom'
  * GET /games/live. Shown on the lobby.
  */
 export default function LiveGames({ live, onlineCount }) {
-  if (!live || live.length === 0) {
-    return (
-      <p className="live-empty">
-        No live games right now — pair up and be the first on the board.
-      </p>
-    )
-  }
   return (
     <div className="live-wrap">
       {onlineCount != null && (
@@ -20,7 +13,7 @@ export default function LiveGames({ live, onlineCount }) {
           {onlineCount} online
         </div>
       )}
-      <ul className="live-list">
+      {live?.length ? <ul className="live-list">
         {live.map((g) => (
           <li key={g.id} className="live-row">
             <span className="live-players">
@@ -38,17 +31,17 @@ export default function LiveGames({ live, onlineCount }) {
             </span>
             <span className="live-meta">
               <span className="live-tc">{g.timeControl}</span>
-              <span className="live-moves">{g.moveCount} moves</span>
-              <span className="live-viewers" title="Spectators watching">
+              {g.moveCount != null && <span className="live-moves">{g.moveCount} moves</span>}
+              {g.viewers != null && <span className="live-viewers" title="Spectators watching">
                 👁 {g.viewers}
-              </span>
+              </span>}
             </span>
             <Link className="btn ghost live-watch" to={`/watch/${g.id}`}>
               Watch
             </Link>
           </li>
         ))}
-      </ul>
+      </ul> : <p className="live-empty">No live games right now.</p>}
     </div>
   )
 }

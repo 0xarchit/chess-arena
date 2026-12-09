@@ -15,6 +15,7 @@ export default function JoinChallenge() {
   const toast = useToast()
   const navigate = useNavigate()
   const [state, setState] = useState({ status: 'loading' })
+  const [attempt, retry] = useState(0)
 
   useEffect(() => {
     if (restoring) return
@@ -27,9 +28,7 @@ export default function JoinChallenge() {
       .accept(token)
       .then((game) => {
         if (cancelled) return
-        toast.success(
-          `Challenge accepted — playing ${game.timeControl} vs ${game.opponent.username}.`,
-        )
+        toast.success('Challenge accepted.')
         // The accepted game opens here (game room owned by Frontend 2).
         navigate(`/game/${game.gameId}`, { replace: true })
       })
@@ -43,7 +42,7 @@ export default function JoinChallenge() {
     return () => {
       cancelled = true
     }
-  }, [token, user, restoring, navigate, toast])
+  }, [token, user, restoring, navigate, toast, attempt])
 
   if (state.status === 'loading' || restoring) {
     return <LoadingState label="Checking your invitation…" />
@@ -80,7 +79,7 @@ export default function JoinChallenge() {
       <ErrorState
         title="Couldn't accept the challenge"
         message={state.message}
-        onRetry={() => setState({ status: 'loading' })}
+        onRetry={() => { setState({ status: 'loading' }); retry(i => i + 1) }}
       />
       <Link className="btn" to="/">Back to the lobby</Link>
     </div>
