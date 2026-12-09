@@ -53,40 +53,49 @@ export default function Lobby() {
     // TODO(Frontend 2): socket.emit('queue:leave')
     setSearching(null)
     setResult(null)
-    // allow future searches
     setTimeout(() => (cancelRef.current = false), 100)
   }
 
   return (
     <div>
-      <div className="lobby-welcome">
-        <h1>Play chess, {user.username}</h1>
-        <div className="ratings-row">
-          {['bullet', 'blitz', 'rapid'].map((c) => (
-            <span key={c} className="rating-chip">
-              {c} <strong>{user.ratings[c]}</strong>
-            </span>
-          ))}
+      <div className="lobby-hero">
+        <span className="avatar lg" aria-hidden="true">
+          {user.username[0].toUpperCase()}
+        </span>
+        <div className="lobby-welcome">
+          <h1>Play chess, {user.username}</h1>
+          <p>Pick a time control to find a rated opponent.</p>
         </div>
+      </div>
+
+      <div className="rating-cards">
+        {['bullet', 'blitz', 'rapid'].map((c) => (
+          <div key={c} className={`rating-card ${c}`}>
+            <div className="cat">{c}</div>
+            <div className="num">{user.ratings[c]}</div>
+          </div>
+        ))}
       </div>
 
       {error && <ErrorState title="Queue error" message={error} onRetry={() => setError('')} />}
 
       {searching ? (
-        <div className="card searching-box">
-          <div className="spinner" style={{ margin: '0 auto 0.75rem' }} aria-hidden="true" />
-          <strong>
+        <div className="card searching-box" style={{ marginTop: '1.25rem' }}>
+          <div className="search-pulse" aria-hidden="true">
+            <span className="pawn">♟</span>
+          </div>
+          <strong style={{ fontSize: '1.1rem' }}>
             Searching<span className="dots" /></strong> for a{' '}
             {searching} opponent
           {result && (
             <p style={{ marginTop: '0.75rem' }}>
-              Match found vs <strong>{result.opponent.username}</strong> — entering
-              the game…
+              Match found vs <strong>{result.opponent.username}</strong> ({result.opponent.rating})
+              — entering the game…
             </p>
           )}
           {!result && (
             <>
-              <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}>
+              <p style={{ color: 'var(--text-dim)', fontSize: '0.88rem' }}>
                 Rating band widens every 10 seconds.
               </p>
               <button className="btn danger" onClick={cancelSearch} type="button">
@@ -97,9 +106,9 @@ export default function Lobby() {
         </div>
       ) : (
         <>
-          <div className="lobby-grid">
+          <div className="lobby-grid" style={{ marginTop: '1.25rem' }}>
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Quick pairing</h2>
+              <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>Quick pairing</h2>
               <p style={{ color: 'var(--text-dim)', fontSize: '0.9rem' }}>
                 Rated games against humans.
               </p>
@@ -119,20 +128,20 @@ export default function Lobby() {
             </div>
 
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Practice</h2>
+              <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>Practice</h2>
               <p style={{ color: 'var(--text-dim)', fontSize: '0.9rem' }}>
-                Unrated games against the local AI engine.
+                Unrated games against the local AI engine, at your pace.
               </p>
               <div className="lobby-secondary">
                 <Link className="btn primary" to="/ai">
-                  Play AI
+                  ♟ Play AI
                 </Link>
-                <Link className="btn" to="/leaderboard">
-                  View leaderboard
+                <Link className="btn ghost" to="/leaderboard">
+                  Leaderboard
                 </Link>
               </div>
               <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', marginTop: '1rem' }}>
-                <Link to={`/u/${user.username}`}>Your profile and recent games</Link>
+                <Link to={`/u/${user.username}`}>Your profile and recent games →</Link>
               </p>
             </div>
           </div>

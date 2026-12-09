@@ -69,13 +69,22 @@ export default function Leaderboard() {
                     {data.items.map((u) => (
                       <tr key={u.id}>
                         <td>
-                          <span className={`rank-${u.rank <= 3 ? u.rank : 0}`}>{u.rank}</span>
+                          {u.rank <= 3 ? (
+                            <span className={`rank-${u.rank}`}>#{u.rank}</span>
+                          ) : (
+                            <span className="rank-num">#{u.rank}</span>
+                          )}
                         </td>
                         <td>
-                          <Link to={`/u/${u.username}`}>{u.username}</Link>
+                          <Link className="player-cell" to={`/u/${u.username}`}>
+                            <span className="avatar" aria-hidden="true">
+                              {u.username[0].toUpperCase()}
+                            </span>
+                            {u.username}
+                          </Link>
                         </td>
-                        <td style={{ fontFamily: 'var(--font-mono)' }}>{u.ratings[category]}</td>
-                        <td>
+                        <td className="mono" style={{ fontWeight: 700 }}>{u.ratings[category]}</td>
+                        <td className="mono" style={{ color: 'var(--text-dim)' }}>
                           {u.stats.wins} / {u.stats.losses} / {u.stats.draws}
                         </td>
                       </tr>

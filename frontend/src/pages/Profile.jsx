@@ -105,9 +105,17 @@ export default function Profile() {
   return (
     <div>
       <div className="profile-header">
-        <h1 className="page-title" style={{ marginBottom: 0 }}>
-          {profile.username}
-        </h1>
+        <span className="avatar lg" aria-hidden="true">
+          {profile.username[0].toUpperCase()}
+        </span>
+        <div>
+          <h1 className="page-title" style={{ marginBottom: 0 }}>
+            {profile.username}
+          </h1>
+          <p style={{ margin: '0.2rem 0 0', color: 'var(--text-dim)', fontSize: '0.9rem' }}>
+            {total} rated games · joined the arena
+          </p>
+        </div>
       </div>
 
       <div className="profile-grid">
