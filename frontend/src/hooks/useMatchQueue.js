@@ -11,6 +11,7 @@ export default function useMatchQueue() {
   const [error, setError] = useState('')
   const [suggestion, setSuggestion] = useState(false)
   const [ready, setReady] = useState(false)
+  const [challengeRevision, setChallengeRevision] = useState(0)
   const socketRef = useRef(null)
   const selection = useRef(null)
 
@@ -59,6 +60,9 @@ export default function useMatchQueue() {
     })
     socket.on('match:found', matched)
     socket.on('challenge:accepted', matched)
+    const updateChallenges = () => setChallengeRevision(value => value + 1)
+    socket.on('challenge:received', updateChallenges)
+    socket.on('challenge:closed', updateChallenges)
     socket.on('queue:suggestion', value => setSuggestion(value.kind === 'PLAY_AI'))
     socket.connect()
     return () => {
@@ -99,5 +103,5 @@ export default function useMatchQueue() {
     }
   }, [])
 
-  return { searching, since, suggestion, ready, error, start, cancel, retry: () => socketRef.current?.connect() }
+  return { searching, since, suggestion, ready, error, start, cancel, challengeRevision, retry: () => socketRef.current?.connect() }
 }

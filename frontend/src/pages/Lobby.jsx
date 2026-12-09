@@ -7,6 +7,7 @@ import { ErrorState, LoadingState } from '../components/States.jsx'
 import LiveGames from '../components/LiveGames.jsx'
 import ActiveGames from '../components/ActiveGames.jsx'
 import ChallengeCard from '../components/ChallengeCard.jsx'
+import LobbySocial from '../components/LobbySocial.jsx'
 import { ArenaMark, PlayerAvatar } from '../components/ArenaIdentity.jsx'
 import useMatchQueue from '../hooks/useMatchQueue.js'
 import { USE_MOCK } from '../api/client.js'
@@ -167,7 +168,8 @@ export default function Lobby() {
         </section>
         <div className="arena-lobby-section arena-lobby-aside">
           <RecentForm history={history} name={name} />
-          <ChallengeCard />
+          {(USE_MOCK || user.role === 'PLAYER') && <ChallengeCard />}
+          {!USE_MOCK && user.role === 'PLAYER' && <LobbySocial key={user.id} challengeRevision={queue.challengeRevision} />}
         </div>
       </div>
     </div>

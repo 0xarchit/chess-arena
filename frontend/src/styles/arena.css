@@ -105,6 +105,18 @@
 .arena-active-game .arena-live-details{display:grid;overflow-wrap:anywhere}
 .arena-active-game strong{color:var(--text);font-size:.9rem}
 .arena-page-actions{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.7rem}
+.arena-social-request{display:grid;gap:.4rem;margin-bottom:.8rem}
+.arena-social-request .btn{justify-self:start}
+.arena-social-actions{display:flex;flex-wrap:wrap;gap:.35rem}
+.arena-social-actions .btn,.arena-social-list-head .btn{font-size:.75rem;padding:.38rem .5rem}
+.arena-social-actions [aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}
+.arena-social-list-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.8rem}
+.arena-social-list-head h3,.arena-social-notice{margin:.35rem 0;font-size:.9rem}
+.arena-social-list{list-style:none;padding:0;margin:.3rem 0 0}
+.arena-social-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.55rem;border-top:1px solid var(--border-soft);padding:.65rem 0;overflow-wrap:anywhere}
+.arena-social-list li small{display:block;color:var(--text-dim)}
+.arena-social-challenge{display:grid;gap:.45rem;margin-top:.8rem}
+.arena-social-challenge > .btn{justify-self:start}
 .arena-search{border:1px solid #5c4935;background:#211e18;border-radius:var(--radius-sm);padding:clamp(1rem,3vw,2rem);display:grid;grid-template-columns:4rem 1fr;align-items:center;gap:1rem}
 .arena-search-emblem{display:grid;place-items:center;position:relative;width:3.7rem;height:3.7rem;border-radius:50%;border:1px solid #6d5032;background:#322718}
 .arena-search-emblem::before{content:"";position:absolute;inset:-5px;border:1px solid #d5a05a;border-radius:50%;animation:arena-search-pulse 1.6s ease-out infinite}

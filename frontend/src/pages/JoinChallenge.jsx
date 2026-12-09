@@ -38,7 +38,7 @@ export default function JoinChallenge() {
       .catch((err) => {
         if (cancelled) return
         setState({
-          status: err.code === 'CHALLENGE_EXPIRED' ? 'expired' : 'error',
+          status: err.code === 'CHALLENGE_EXPIRED' ? 'expired' : err.code === 'CHALLENGE_CLOSED' ? 'closed' : 'error',
           message: err.message,
         })
       })
@@ -64,15 +64,12 @@ export default function JoinChallenge() {
     )
   }
 
-  if (state.status === 'expired') {
+  if (state.status === 'expired' || state.status === 'closed') {
     return (
       <div className="career-panel join-card">
         <div className="join-icon"><Hourglass aria-hidden="true" /></div>
-        <h1>This invitation expired</h1>
-        <p>
-          Challenge links are valid for 15 minutes. Ask your friend for a
-          fresh one.
-        </p>
+        <h1>{state.status === 'expired' ? 'This invitation expired' : 'This invitation was closed'}</h1>
+        <p>{state.status === 'expired' ? 'Challenge links are valid for 15 minutes. ' : ''}Ask your friend for a fresh invitation.</p>
         <Link className="btn" to="/">Back to the lobby</Link>
       </div>
     )
