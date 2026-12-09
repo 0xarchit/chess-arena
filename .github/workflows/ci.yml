@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
@@ -80,12 +80,13 @@ jobs:
           curl --fail --silent "$base/socket.io/?EIO=4&transport=polling" | grep -q '"sid":'
 
       - name: Publish verified image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$APP_IMAGE:$GITHUB_SHA"
+          docker tag "$APP_IMAGE:$GITHUB_SHA" "$APP_IMAGE:$GITHUB_REF_NAME"
+          docker push "$APP_IMAGE:$GITHUB_REF_NAME"
 
       - name: Show service logs on failure
         if: failure()
