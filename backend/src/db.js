@@ -43,6 +43,7 @@ const game = new Schema({
   clocks: { wMs: Number, bMs: Number, lastMoveAt: Date },
   deadlineAt: Date,
   joined: { type: [String], default: [] },
+  disconnectedAt: { w: Date, b: Date },
   drawOffer: String,
   rematch: { type: [String], default: [] },
   rematchGameId: String,
