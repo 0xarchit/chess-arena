@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { gamesApi } from '../api/endpoints.js'
+import { useChessSoundPreference } from '../hooks/chessSounds.js'
 import styles from './LiveMatch.module.css'
 
 const storageKey = 'arena:match-board'
@@ -42,6 +43,7 @@ export function useBoardSettings() {
 }
 
 export function BoardTools({ settings, setSettings, onFlip }) {
+  const [soundEnabled, setSoundEnabled] = useChessSoundPreference()
   return (
     <div className={styles.boardTools} aria-label="Board controls">
       <button className="btn ghost" type="button" onClick={onFlip}>Flip board</button>
@@ -67,6 +69,10 @@ export function BoardTools({ settings, setSettings, onFlip }) {
               {label}
             </label>
           ))}
+          <label className={styles.switchField}>
+            <input type="checkbox" checked={soundEnabled} onChange={event => setSoundEnabled(event.target.checked)} />
+            Game sounds
+          </label>
         </div>
       </details>
     </div>
