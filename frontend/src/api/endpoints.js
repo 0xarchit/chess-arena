@@ -1,30 +1,73 @@
 /** Typed wrappers around the endpoints Task 1 consumes (PS 02 section 10). */
-import { get, post } from './client.js'
+import { get, post, USE_MOCK } from './client.js'
+
+const categories = ['bullet', 'blitz', 'rapid']
+const outcomes = ['wins', 'losses', 'draws']
+const profileRecord = (stats) => {
+  if (!stats || Object.hasOwn(stats, 'wins')) return stats
+  return {
+    ...Object.fromEntries(outcomes.map(key => [key, categories.reduce((sum, category) => sum + (stats[category]?.[key] ?? 0), 0)])),
+    ai: stats.vsAI ?? { wins: 0, losses: 0, draws: 0 },
+  }
+}
+function displayGame(game) {
+  if (typeof game.white === 'string') return game
+  return {
+    ...game, white: game.white.username, black: game.black.username,
+    whiteRating: game.white.rating, blackRating: game.black.rating,
+    timeControl: game.timeControl?.label, endReason: game.reason,
+    result: game.result === '½-½' ? '1/2-1/2' : game.result,
+  }
+}
 
 export const authApi = {
   register: (username, email, password) =>
     post('/auth/register', { username, email, password }, { auth: false }),
-  login: (username, password) =>
-    post('/auth/login', { username, password }, { auth: false }),
+  login: (email, password) =>
+    post('/auth/login', USE_MOCK ? { username: email, password } : { email, password }, { auth: false }),
   me: () => get('/auth/me'),
+  logout: () => post('/auth/logout'),
 }
 
 export const usersApi = {
-  profile: (username) => get(`/users/${username}`),
-  games: (username, { page = 1, category } = {}) =>
-    get(`/users/${username}/games?page=${page}${category ? `&category=${category}` : ''}`),
+  profile: async (username) => {
+    const profile = await get(`/users/${encodeURIComponent(username)}`, { auth: false })
+    const ratingHistory = Array.isArray(profile.ratingHistory) ? profile.ratingHistory : categories.map(category => ({
+      category, points: profile.ratingHistory?.[category] ?? [],
+    }))
+    return { ...profile, stats: profileRecord(profile.stats), ratingHistory }
+  },
+  games: async (username, { page = 1, category } = {}) => {
+    const data = await get(`/users/${encodeURIComponent(username)}/games?page=${page}${category ? `&category=${category}` : ''}`, { auth: false })
+    return { ...data, items: data.items.map(displayGame), totalPages: Math.max(1, data.totalPages) }
+  },
   history: (username, { page = 1, category } = {}) =>
     get(`/users/${username}/history?page=${page}${category ? `&category=${category}` : ''}`),
 }
 
 export const gamesApi = {
-  pgn: (gameId) => get(`/games/${gameId}/pgn`),
-  live: () => get('/games/live'),
+  pgn: async (gameId) => {
+    const result = await get(`/games/${encodeURIComponent(gameId)}/pgn`, { responseType: 'text', auth: false })
+    return typeof result === 'string' ? { pgn: result, filename: `${gameId}.pgn` } : result
+  },
+  live: async () => {
+    const [data, platform] = await Promise.all([
+      get('/games/live', { auth: false }),
+      USE_MOCK ? null : get('/platform', { auth: false }).catch(() => null),
+    ])
+    return { ...data, items: data.items.map(displayGame), onlineCount: platform?.onlinePlayers ?? data.onlineCount }
+  },
   /** Simulated queue-confirm while the Socket.IO layer is pending. */
   match: (timeControl) => post('/games/match', { timeControl }),
 }
 
+export const challengesApi = {
+  create: ({ timeControl, rated, colour }) =>
+    post('/challenges', { timeControl, rated, colour }),
+  accept: (token) => post(`/challenges/${token}/accept`, {}),
+}
+
 export const leaderboardApi = {
   list: (category, page = 1, limit = 10) =>
-    get(`/leaderboard?category=${category}&page=${page}&limit=${limit}`),
+    get(`/leaderboard?category=${category}&page=${page}&limit=${limit}`, { auth: false }),
 }

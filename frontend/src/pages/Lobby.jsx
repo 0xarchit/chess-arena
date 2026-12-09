@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { gamesApi } from '../api/endpoints.js'
 import { ErrorState } from '../components/States.jsx'
+import LiveGames from '../components/LiveGames.jsx'
+import ChallengeCard from '../components/ChallengeCard.jsx'
+import { SkeletonTable } from '../components/Skeleton.jsx'
+import useMatchQueue from '../hooks/useMatchQueue.js'
+import { USE_MOCK } from '../api/client.js'
 
 const TIME_CONTROLS = [
   { id: '1+0', base: 1, inc: 0, label: 'Bullet' },
@@ -11,104 +16,77 @@ const TIME_CONTROLS = [
   { id: '10+0', base: 10, inc: 0, label: 'Rapid' },
 ]
 
-/**
- * Lobby (route `/`): quick pair, ratings, Play AI link, search/cancel states.
- *
- * Queue note for Frontend 2: `startSearch` is the seam that will switch from
- * this REST placeholder to `queue:join` over Socket.IO. Only the server-confirmed
- * `match:found` payload triggers navigation to `/game/:id`.
- */
 export default function Lobby() {
   const { user } = useSession()
-  const navigate = useNavigate()
-  const [searching, setSearching] = useState(null) // timeControl id
-  const [error, setError] = useState('')
-  const [result, setResult] = useState(null)
-  const cancelRef = useRef(false)
+  const queue = useMatchQueue()
+  const { searching } = queue
+  const [live, setLive] = useState(null) // { items, onlineCount }
 
-  useEffect(() => () => (cancelRef.current = true), [])
-
-  async function startSearch(tc) {
-    setError('')
-    setResult(null)
-    setSearching(tc.id)
-    try {
-      // TODO(Frontend 2): replace with socket.emit('queue:join', { timeControl, rated: true })
-      // and wait for the 'match:found' event.
-      const match = await gamesApi.match(tc.id)
-      if (cancelRef.current) return
-      setResult(match)
-      // Server confirmed the match — only now do we navigate.
-      setTimeout(() => {
-        if (!cancelRef.current) navigate(`/game/${match.gameId}`)
-      }, 900)
-    } catch (err) {
-      if (!cancelRef.current) setError(err.message || 'Matchmaking failed.')
-      setSearching(null)
+  useEffect(() => {
+    let cancelled = false
+    const load = () => {
+      gamesApi.live()
+        .then((data) => !cancelled && setLive(data))
+        .catch(() => !cancelled && setLive(current => current ?? { items: [], onlineCount: null }))
     }
-  }
-
-  function cancelSearch() {
-    cancelRef.current = true
-    // TODO(Frontend 2): socket.emit('queue:leave')
-    setSearching(null)
-    setResult(null)
-    // allow future searches
-    setTimeout(() => (cancelRef.current = false), 100)
-  }
+    load()
+    const timer = setInterval(load, 15000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [queue.ready])
 
   return (
     <div>
-      <div className="lobby-welcome">
-        <h1>Play chess, {user.username}</h1>
-        <div className="ratings-row">
-          {['bullet', 'blitz', 'rapid'].map((c) => (
-            <span key={c} className="rating-chip">
-              {c} <strong>{user.ratings[c]}</strong>
-            </span>
-          ))}
+      <div className="lobby-hero">
+        <span className="avatar lg" aria-hidden="true">
+          {user.username[0].toUpperCase()}
+        </span>
+        <div className="lobby-welcome">
+          <h1>Play chess, {user.username}</h1>
+          <p>Pick a time control to find a rated opponent.</p>
         </div>
       </div>
 
-      {error && <ErrorState title="Queue error" message={error} onRetry={() => setError('')} />}
+      <div className="rating-cards">
+        {['bullet', 'blitz', 'rapid'].map((c) => (
+          <div key={c} className={`rating-card ${c}`}>
+            <div className="cat">{c}</div>
+            <div className="num">{user.ratings[c]}</div>
+          </div>
+        ))}
+      </div>
+
+      {queue.error && <ErrorState title="Queue unavailable" message={queue.error} />}
 
       {searching ? (
-        <div className="card searching-box">
-          <div className="spinner" style={{ margin: '0 auto 0.75rem' }} aria-hidden="true" />
-          <strong>
+        <div className="card searching-box" style={{ marginTop: '1.25rem' }}>
+          <div className="search-pulse" aria-hidden="true">
+            <span className="pawn">♟</span>
+          </div>
+          <strong style={{ fontSize: '1.1rem' }}>
             Searching<span className="dots" /></strong> for a{' '}
             {searching} opponent
-          {result && (
-            <p style={{ marginTop: '0.75rem' }}>
-              Match found vs <strong>{result.opponent.username}</strong> — entering
-              the game…
-            </p>
-          )}
-          {!result && (
-            <>
-              <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}>
-                Rating band widens every 10 seconds.
-              </p>
-              <button className="btn danger" onClick={cancelSearch} type="button">
-                Cancel search
-              </button>
-            </>
-          )}
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.88rem' }}>Rating band widens every 10 seconds.</p>
+          <button className="btn danger" onClick={queue.cancel} type="button">Cancel search</button>
+          {queue.suggestion && <p><Link to="/ai">Play AI while you wait</Link></p>}
         </div>
       ) : (
         <>
-          <div className="lobby-grid">
+          <div className="lobby-grid" style={{ marginTop: '1.25rem' }}>
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Quick pairing</h2>
+              <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>Quick pairing</h2>
               <p style={{ color: 'var(--text-dim)', fontSize: '0.9rem' }}>
-                Rated games against humans.
+                {queue.ready ? 'Rated games against humans.' : USE_MOCK ? 'Live pairing requires the backend.' : 'Connecting to matchmaking…'}
               </p>
               <div className="pair-grid">
                 {TIME_CONTROLS.map((tc) => (
                   <button
                     key={tc.id}
                     className="pair-btn"
-                    onClick={() => startSearch(tc)}
+                    onClick={() => queue.start(tc.id)}
+                    disabled={!queue.ready}
                     type="button"
                   >
                     {tc.id}
@@ -119,26 +97,42 @@ export default function Lobby() {
             </div>
 
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Practice</h2>
+              <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>Practice</h2>
               <p style={{ color: 'var(--text-dim)', fontSize: '0.9rem' }}>
-                Unrated games against the local AI engine.
+                Unrated games against the local AI engine, at your pace.
               </p>
               <div className="lobby-secondary">
                 <Link className="btn primary" to="/ai">
-                  Play AI
+                  ♟ Play AI
                 </Link>
-                <Link className="btn" to="/leaderboard">
-                  View leaderboard
+                <Link className="btn ghost" to="/leaderboard">
+                  Leaderboard
                 </Link>
               </div>
               <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', marginTop: '1rem' }}>
-                <Link to={`/u/${user.username}`}>Your profile and recent games</Link>
+                <Link to={`/u/${user.username}`}>Your profile and recent games →</Link>
               </p>
             </div>
           </div>
 
-          {/* P1 (live-games list + online count) renders here once the
-              server exposes them via GET /games/live. */}
+          {/* P1: live games with watch links + online count */}
+          <div className="card" style={{ marginTop: '1.1rem' }}>
+            <div className="live-head">
+              <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Live now</h2>
+              {live === null && <span className="live-loading">loading…</span>}
+            </div>
+            <div style={{ marginTop: '0.75rem' }}>
+              {live === null ? (
+                <SkeletonTable rows={2} cols={3} />
+              ) : (
+                <LiveGames live={live.items} onlineCount={live.onlineCount} />
+              )}
+            </div>
+          </div>
+
+          <div className="lobby-grid" style={{ marginTop: '1.1rem' }}>
+            <ChallengeCard />
+          </div>
         </>
       )}
     </div>

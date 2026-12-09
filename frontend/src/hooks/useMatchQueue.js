@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useSession } from '../auth/SessionContext.jsx'
+import { createSocket, send } from '../api/realtime.js'
+
+export default function useMatchQueue() {
+  const navigate = useNavigate()
+  const { user, getSocketCredentials } = useSession()
+  const token = user ? getSocketCredentials().token : null
+  const [searching, setSearching] = useState(null)
+  const [error, setError] = useState('')
+  const [suggestion, setSuggestion] = useState(false)
+  const [ready, setReady] = useState(false)
+  const socketRef = useRef(null)
+  const selection = useRef(null)
+
+  useEffect(() => {
+    if (!token) return
+    const socket = createSocket(token)
+    socketRef.current = socket
+    if (!socket) return
+    const fail = (error) => {
+      setSearching(null)
+      selection.current = null
+      setError(error.message)
+    }
+    const matched = (value) => {
+      selection.current = null
+      setSearching(null)
+      navigate(`/game/${value.gameId}`)
+    }
+    socket.on('connect', () => {
+      setReady(true)
+      setError('')
+    })
+    socket.on('disconnect', () => {
+      setReady(false)
+      if (selection.current) fail(new Error('Queue connection lost. Search again after reconnecting.'))
+    })
+    socket.on('connect_error', fail)
+    socket.on('match:found', matched)
+    socket.on('challenge:accepted', matched)
+    socket.on('queue:suggestion', value => setSuggestion(value.kind === 'PLAY_AI'))
+    socket.connect()
+    return () => {
+      socketRef.current = null
+      selection.current = null
+      socket.disconnect()
+    }
+  }, [navigate, token])
+
+  const start = useCallback(async (timeControl) => {
+    if (selection.current) return
+    const socket = socketRef.current
+    selection.current = timeControl
+    setSearching(timeControl)
+    setError('')
+    setSuggestion(false)
+    try {
+      await send(socket, 'queue:join', { timeControl, rated: true })
+    } catch (err) {
+      if (socketRef.current !== socket || selection.current !== timeControl) return
+      selection.current = null
+      setError(err.message)
+      setSearching(null)
+    }
+  }, [])
+
+  const cancel = useCallback(async () => {
+    try {
+      await send(socketRef.current, 'queue:leave', {})
+      selection.current = null
+      setSearching(null)
+      setSuggestion(false)
+    } catch (err) {
+      setError(err.message)
+    }
+  }, [])
+
+  return { searching, suggestion, ready, error, start, cancel, clearError: () => setError('') }
+}

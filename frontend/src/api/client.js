@@ -11,9 +11,8 @@
  */
 import mockServer from './mockServer.js'
 
-const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')
-const USE_MOCK =
-  import.meta.env.VITE_USE_MOCK === 'true' || API_BASE === ''
+export const API_BASE = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '')
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
 export class ApiError extends Error {
   constructor(code, message, status, details) {
@@ -33,7 +32,7 @@ export function setAccessToken(token) {
   else localStorage.removeItem('ca.accessToken')
 }
 
-export async function request(method, path, { body, auth = true } = {}) {
+export async function request(method, path, { body, auth = true, responseType, signal } = {}) {
   if (USE_MOCK) return mockServer(method, path, { body, auth })
 
   let res
@@ -47,11 +46,14 @@ export async function request(method, path, { body, auth = true } = {}) {
           : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
+      signal,
     })
-  } catch {
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
     throw new ApiError('NETWORK_ERROR', 'Cannot reach the server. Check your connection.', 0)
   }
 
+  if (res.ok && responseType === 'text') return res.text()
   let payload = null
   try {
     payload = await res.json()
@@ -62,7 +64,10 @@ export async function request(method, path, { body, auth = true } = {}) {
   if (!res.ok || payload?.success === false) {
     const err = payload?.error
     // 401 from an authenticated call means the session expired.
-    if (res.status === 401 && auth) setAccessToken(null)
+    if (auth && (res.status === 401 || err?.code === 'ACCOUNT_BANNED')) {
+      setAccessToken(null)
+      window.dispatchEvent(new Event('arena:session-expired'))
+    }
     throw new ApiError(
       err?.code || 'REQUEST_FAILED',
       err?.message || `Request failed (${res.status})`,

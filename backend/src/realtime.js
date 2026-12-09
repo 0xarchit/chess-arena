@@ -262,5 +262,5 @@ export function createRealtime(server, config) {
     return queue;
   }
 
-  return { io, bind, publish, online, notifyUser, disconnectUser, disconnectSession };
+  return { io, bind, publish, online, viewers, notifyUser, disconnectUser, disconnectSession };
 }

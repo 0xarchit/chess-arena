@@ -22,7 +22,7 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Public | `POST /auth/register`, `POST /auth/login` | Register or sign in. Returns `accessToken`, `expiresIn`, `refreshToken`, `refreshExpiresAt`, and `user`. |
 | Refresh token | `POST /auth/refresh` | Send `{ refreshToken }` to rotate both tokens. Run one refresh at a time and reconnect sockets with the new access token. |
 | Signed in | `GET /auth/me`, `POST /auth/logout` | Current user, or revoke the session and disconnect its sockets. |
-| Public | `GET /platform`, `GET /games/live` | Online user count and paginated live games. Search by player username and sort by `createdAt` or `-createdAt`. |
+| Public | `GET /platform`, `GET /games/live` | Online user count and paginated live games. Search by player username and sort by `createdAt` or `-createdAt`. Each game includes `fen`, `turn`, `moveNo`, `lastMove` (square pair or null), and the current spectator connection count in `viewers`. |
 | Player | `GET /games/active` | Your current games and their IDs, colours, and deadlines. Optional `mode` filters human and AI games. |
 | Player | `POST /friends/requests`, `GET /friends` | Send a request with `{ username }` and list relationships by `status=INCOMING`, `OUTGOING`, or `ACCEPTED` (default). |
 | Recipient | `PATCH /friends/requests/:id/accept` | Accept a friend request. Use the accepted friend's username in `POST /challenges` to invite them. |

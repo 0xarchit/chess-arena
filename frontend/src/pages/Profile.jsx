@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { usersApi, gamesApi } from '../api/endpoints.js'
-import { FetchState, EmptyState } from '../components/States.jsx'
+import { EmptyState, ErrorState } from '../components/States.jsx'
+import { SkeletonTable } from '../components/Skeleton.jsx'
+import { useToast } from '../components/Toast.jsx'
 
 const CATEGORIES = [
   { id: 'bullet', label: 'Bullet', tc: '1+0' },
@@ -43,6 +45,7 @@ function RatingChart({ points, label }) {
 
 export default function Profile() {
   const { username } = useParams()
+  const toast = useToast()
   const [profile, setProfile] = useState(null)
   const [games, setGames] = useState([])
   const [loading, setLoading] = useState(true)
@@ -83,17 +86,22 @@ export default function Profile() {
       a.download = filename
       a.click()
       URL.revokeObjectURL(url)
+      toast.success(`Downloaded ${filename}.`)
     } catch (err) {
-      alert(err.message || 'PGN download failed.')
+      toast.error(err.message || 'PGN download failed.')
     }
   }
 
   if (loading || error || !profile) {
-    return (
-      <FetchState loading={loading} error={error} onRetry={load}>
-        <div />
-      </FetchState>
-    )
+    if (loading) return <SkeletonTable rows={6} cols={7} />
+    if (error) {
+      return (
+        <div className="page-center">
+          <ErrorState title="Profile unavailable" message={error} onRetry={load} />
+        </div>
+      )
+    }
+    return null
   }
 
   const stats = profile.stats
@@ -105,9 +113,17 @@ export default function Profile() {
   return (
     <div>
       <div className="profile-header">
-        <h1 className="page-title" style={{ marginBottom: 0 }}>
-          {profile.username}
-        </h1>
+        <span className="avatar lg" aria-hidden="true">
+          {profile.username[0].toUpperCase()}
+        </span>
+        <div>
+          <h1 className="page-title" style={{ marginBottom: 0 }}>
+            {profile.username}
+          </h1>
+          <p style={{ margin: '0.2rem 0 0', color: 'var(--text-dim)', fontSize: '0.9rem' }}>
+            {total} games against players · joined the arena
+          </p>
+        </div>
       </div>
 
       <div className="profile-grid">
@@ -126,7 +142,7 @@ export default function Profile() {
           <div className="sub">unrated</div>
         </div>
         <div className="card stat-card">
-          <div className="label">Rated record</div>
+          <div className="label">Player record</div>
           <div className="value" style={{ fontSize: '1.1rem' }}>
             {stats.wins}W / {stats.losses}L / {stats.draws}D
           </div>
@@ -196,20 +212,19 @@ export default function Profile() {
                   return (
                     <tr key={g.id}>
                       <td>
-                        <span className={won ? 'result-win' : drew ? 'result-draw' : 'result-loss'}>
-                          {won ? 'Win' : drew ? 'Draw' : 'Loss'}
+                        <span className={won ? 'result-win' : drew || !g.result || g.result === '*' ? 'result-draw' : 'result-loss'}>
+                          {g.status === 'VOIDED' ? 'Voided' : g.status === 'ABORTED' ? 'Aborted' : won ? 'Win' : drew ? 'Draw' : 'Loss'}
                         </span>
                       </td>
                       <td>
-                        <Link to={`/u/${opp}`}>{opp}</Link>
+                        {g.mode === 'AI' ? opp : <Link to={`/u/${opp}`}>{opp}</Link>}
                       </td>
                       <td>{g.timeControl}</td>
-                      <td>{g.moves}</td>
+                      <td>{g.moves ?? '—'}</td>
                       <td>{g.rated ? 'Rated' : 'Casual'}</td>
                       <td style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>{g.endReason}</td>
                       <td>
-                        <Link to={`/review/${g.id}`}>Review</Link>
-                        {' · '}
+                        {g.status !== 'ABORTED' && <><Link to={`/review/${g.id}`}>Review</Link>{' · '}</>}
                         <a
                           href="#"
                           onClick={(e) => { e.preventDefault(); downloadPgn(g.id) }}

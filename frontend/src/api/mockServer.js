@@ -258,7 +258,53 @@ async function mockServer(method, path, { body, auth }) {
 
   // ---- games ----
   if (parts[0] === 'games' && parts[1] === 'live' && method === 'GET') {
-    return { items: seeded().games.slice(0, 0), total: 0 } // P1: server not live yet
+    // P1 live-games list: the mock serves a couple of watchable games so the
+    // lobby list has content. The real server will return active games only.
+    const live = seeded().games.slice(0, 3).map((g, i) => ({
+      id: `live${i + 1}`,
+      white: g.white,
+      black: g.black,
+      whiteRating: 1350 + i * 60,
+      blackRating: 1320 + i * 55,
+      timeControl: g.timeControl,
+      moveCount: 10 + i * 7,
+      viewers: 2 + i,
+    }))
+    return { items: live, onlineCount: 5 + Math.floor(rng0('online', Date.now() % 97) * 40) }
+  }
+
+  // ---- challenges (P1) ----
+  if (parts[0] === 'challenges' && parts.length === 1 && method === 'POST') {
+    const { timeControl, rated, colour } = body
+    const id = `ch${Date.now().toString(36)}`
+    const challenges = JSON.parse(localStorage.getItem('ca.challenges') || '{}')
+    challenges[id] = { timeControl, rated, colour, at: Date.now() }
+    localStorage.setItem('ca.challenges', JSON.stringify(challenges))
+    return { id, token: id, expiresInSeconds: 900 }
+  }
+
+  if (parts[0] === 'challenges' && parts[2] === 'accept' && method === 'POST') {
+    const challenges = JSON.parse(localStorage.getItem('ca.challenges') || '{}')
+    const ch = challenges[parts[1]]
+    // invitations expire after 15 minutes in the mock
+    if (!ch || Date.now() - ch.at > 15 * 60 * 1000) {
+      return err(410, 'CHALLENGE_EXPIRED', 'This invitation link has expired.')
+    }
+    if (!currentUser) return err(401, 'UNAUTHENTICATED', 'Sign in to accept a challenge.')
+    delete challenges[parts[1]]
+    localStorage.setItem('ca.challenges', JSON.stringify(challenges))
+    const opponents = seeded().users.filter((u) => u.id !== currentUser.id)
+    const opp = opponents[Math.floor(rng0(parts[1], 3) * opponents.length)]
+    const seed = seeded()
+    const gameId = `g${seed.nextGameId++}`
+    localStorage.setItem(LS_SEED, JSON.stringify(seed))
+    return {
+      gameId,
+      timeControl: ch.timeControl,
+      rated: ch.rated,
+      colour: ch.colour === 'random' ? (rng0(parts[1], 7) > 0.5 ? 'w' : 'b') : ch.colour,
+      opponent: { username: opp.username, rating: opp.ratings.blitz },
+    }
   }
 
   if (

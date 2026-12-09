@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { leaderboardApi } from '../api/endpoints.js'
 import { FetchState, EmptyState } from '../components/States.jsx'
+import { SkeletonTable } from '../components/Skeleton.jsx'
 
 const CATEGORIES = ['bullet', 'blitz', 'rapid']
 
@@ -51,6 +52,7 @@ export default function Leaderboard() {
           loading={loading}
           error={error}
           onRetry={load}
+          skeleton={<SkeletonTable rows={8} cols={3} />}
           empty={data && data.items.length === 0 ? <EmptyState title="No players ranked yet" /> : null}
         >
           {data && (
@@ -62,22 +64,27 @@ export default function Leaderboard() {
                       <th>#</th>
                       <th>Player</th>
                       <th>{category} rating</th>
-                      <th>W / L / D</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.items.map((u) => (
                       <tr key={u.id}>
                         <td>
-                          <span className={`rank-${u.rank <= 3 ? u.rank : 0}`}>{u.rank}</span>
+                          {u.rank <= 3 ? (
+                            <span className={`rank-${u.rank}`}>#{u.rank}</span>
+                          ) : (
+                            <span className="rank-num">#{u.rank}</span>
+                          )}
                         </td>
                         <td>
-                          <Link to={`/u/${u.username}`}>{u.username}</Link>
+                          <Link className="player-cell" to={`/u/${u.username}`}>
+                            <span className="avatar" aria-hidden="true">
+                              {u.username[0].toUpperCase()}
+                            </span>
+                            {u.username}
+                          </Link>
                         </td>
-                        <td style={{ fontFamily: 'var(--font-mono)' }}>{u.ratings[category]}</td>
-                        <td>
-                          {u.stats.wins} / {u.stats.losses} / {u.stats.draws}
-                        </td>
+                        <td className="mono" style={{ fontWeight: 700 }}>{u.rating ?? u.ratings?.[category]}</td>
                       </tr>
                     ))}
                   </tbody>

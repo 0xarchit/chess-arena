@@ -33,10 +33,10 @@ export function ErrorState({ title = 'Something went wrong', message, onRetry })
   )
 }
 
-/** Wraps a data-fetch render with the three states. */
-export function FetchState({ loading, error, empty, onRetry, children }) {
+/** Wraps a data-fetch render with loading, error, and empty states. */
+export function FetchState({ loading, error, empty, skeleton, onRetry, children }) {
   if (error) return <ErrorState message={error} onRetry={onRetry} />
-  if (loading) return <LoadingState />
+  if (loading) return skeleton || <LoadingState />
   if (empty) return empty
   return children
 }
