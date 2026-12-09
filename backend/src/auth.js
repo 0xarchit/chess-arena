@@ -32,13 +32,12 @@ export function createAuth(config, revokeSockets) {
     } catch {
       throw unauthorized();
     }
-    const session = await Login.findOne({
-      _id: claims.jti, userId: claims.sub, expiresAt: { $gt: new Date() },
-    }).lean();
-    if (!session) throw unauthorized();
-    const user = await User.findById(session.userId);
-    if (!user) throw unauthorized();
-    if (user.isBanned) throw banned();
+    const [session, user] = await Promise.all([
+      Login.findOne({ _id: claims.jti, userId: claims.sub, expiresAt: { $gt: new Date() } }).lean(),
+      User.findById(claims.sub),
+    ]);
+    if (user?.isBanned) throw banned();
+    if (!session || !user) throw unauthorized();
     return { user, sessionId: session._id, token };
   }
 
