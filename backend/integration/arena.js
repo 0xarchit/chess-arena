@@ -225,6 +225,9 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const coach = await request('/coach/explain', { method: 'POST', token, body: { gameId: aiId, ply: 1 } });
   assert.equal(coach.status, 200);
   assert.equal(coach.body.data.source, 'engine');
+  const mateCoach = await request('/coach/explain', { method: 'POST', token, body: { gameId: aiId, ply: 3 } });
+  assert.deepEqual(mateCoach.body.data.facts.reply, { san: 'Qh4#', captures: null, checkmate: true });
+  assert.match(mateCoach.body.data.explanation, /checkmate with Qh4#/);
   assert.equal((await request(`/games/${aiId}/summary`, { token })).body.data.moments.length, 3);
   assert.equal((await request('/puzzles', { token })).status, 200);
 

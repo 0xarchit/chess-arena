@@ -39,7 +39,7 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 
 Time controls are `1+0`, `3+2`, `5+0`, and `10+0`. Colours are `w`, `b`, and `random`. Move requests take `{ uci, moveNo, promotion? }`. `moveNo` is the one-based number of the proposed ply. The snapshot's `moveNo` is the count already applied. Promotion can be the UCI suffix or the separate field.
 
-For review, call `POST /games/:id/analysis` once, then poll `GET` while the HTTP status is 202. `READY` includes evaluations, classifications, and accuracy. A failed job returns `FAILED` and can be retried via POST. Evaluations use White's perspective. Mate is signed and separate from centipawns. The coach accepts `{ gameId, ply }`. Without an optional OpenAI-compatible provider key, it returns an explanation derived from the engine's cached line and evaluation.
+For review, call `POST /games/:id/analysis` once, then poll `GET` while the HTTP status is 202. `READY` includes evaluations, classifications, and accuracy. A failed job returns `FAILED` and can be retried via POST. Evaluations use White's perspective. Mate is signed and separate from centipawns. The coach accepts `{ gameId, ply }` and returns the lines after the played move and the preferred move. The engine-generated explanation identifies a capture or mate when the opponent's best reply demonstrates one. An optional OpenAI-compatible provider can explain those same facts in plain language.
 
 ## Socket.IO
 
