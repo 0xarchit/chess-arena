@@ -1,43 +1,52 @@
-/**
- * Session persistence + credentials for Socket.IO.
- *
- * Contract for the live-game owner (Frontend 2): to connect the game socket,
- * call `getSocketCredentials()` and send the returned token in the Socket.IO
- * handshake (`auth: { token }`); the server verifies the same JWT as REST.
- */
-import { getAccessToken, setAccessToken } from '../api/client.js'
+const SESSION_KEY = 'ca.session'
+const LEGACY_TOKEN = 'ca.accessToken'
+const LEGACY_USER = 'ca.sessionUser'
+const changeEvent = 'arena:session-change'
+let pendingWrite = Promise.resolve()
 
-const LS_USER = 'ca.sessionUser'
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000 // align with backend token expiry when agreed
-
-function readPersisted() {
-  const token = getAccessToken()
-  const raw = localStorage.getItem(LS_USER)
-  if (!token || !raw) return null
+function readJson(key) {
   try {
-    const { user, savedAt } = JSON.parse(raw)
-    if (Date.now() - savedAt > SESSION_TTL_MS) return null
-    return { user, savedAt }
+    return JSON.parse(localStorage.getItem(key))
   } catch {
     return null
   }
 }
 
-export function persistSession(user, token) {
-  if (token) setAccessToken(token)
-  localStorage.setItem(LS_USER, JSON.stringify({ user, savedAt: Date.now() }))
+export function readSession() {
+  const session = readJson(SESSION_KEY)
+  if (session?.id && session.accessToken) return session
+
+  const accessToken = localStorage.getItem(LEGACY_TOKEN)
+  return accessToken
+    ? { id: accessToken, accessToken, user: readJson(LEGACY_USER)?.user ?? null }
+    : null
 }
 
-export function clearSession() {
-  setAccessToken(null)
-  localStorage.removeItem(LS_USER)
+export function writeSession(session) {
+  if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+  localStorage.removeItem(LEGACY_TOKEN)
+  localStorage.removeItem(LEGACY_USER)
+  if (!session) localStorage.removeItem(SESSION_KEY)
+  window.dispatchEvent(new Event(changeEvent))
 }
 
-export function restoreSession() {
-  const persisted = readPersisted()
-  return persisted ? persisted.user : null
+// The server rotates each refresh token once. Use the same lock for logout
+// and login so a response cannot put credentials back after sign-out.
+export function withSessionLock(action) {
+  if (navigator.locks) return navigator.locks.request(SESSION_KEY, action)
+  const result = pendingWrite.then(action)
+  pendingWrite = result.catch(() => {})
+  return result
 }
 
-export function getSocketCredentials() {
-  return { token: getAccessToken() }
+export function subscribeSession(listener) {
+  const onStorage = ({ key }) => {
+    if ([null, SESSION_KEY, LEGACY_TOKEN, LEGACY_USER].includes(key)) listener()
+  }
+  window.addEventListener(changeEvent, listener)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    window.removeEventListener(changeEvent, listener)
+    window.removeEventListener('storage', onStorage)
+  }
 }

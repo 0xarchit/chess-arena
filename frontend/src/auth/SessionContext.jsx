@@ -1,89 +1,63 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
+import { signOut } from '../api/client.js'
 import { authApi } from '../api/endpoints.js'
-import {
-  persistSession,
-  clearSession,
-  restoreSession,
-  getSocketCredentials,
-} from './session.js'
+import { readSession, subscribeSession, withSessionLock, writeSession } from './session.js'
 
 const SessionContext = createContext(null)
 
+async function saveLogin(tokens) {
+  const id = crypto.getRandomValues(new Uint32Array(4)).join('-')
+  await withSessionLock(() => writeSession({ ...tokens, id }))
+  return tokens.user
+}
+
 export function SessionProvider({ children }) {
-  const [user, setUser] = useState(() => restoreSession())
+  const [session, setSession] = useState(readSession)
   const [restoring, setRestoring] = useState(true)
   const navigate = useNavigate()
-  const location = useLocation()
 
   useEffect(() => {
-    const expire = () => {
-      clearSession()
-      setUser(null)
-    }
-    window.addEventListener('arena:session-expired', expire)
-    return () => window.removeEventListener('arena:session-expired', expire)
+    const sync = () => setSession(readSession())
+    const unsubscribe = subscribeSession(sync)
+    sync()
+    return unsubscribe
   }, [])
 
-  // Restore the signed-in user on reload; drop the session if the token is
-  // rejected (expired / revoked).
   useEffect(() => {
-    let cancelled = false
-    const token = localStorage.getItem('ca.accessToken')
-    if (!token) {
+    const initial = readSession()
+    if (!initial) {
       setRestoring(false)
       return
     }
+    const controller = new AbortController()
     authApi
-      .me()
-      .then((fresh) => {
-        if (!cancelled) setUser(fresh)
-      })
-      .catch(() => {
-        if (!cancelled) {
-          clearSession()
-          setUser(null)
-        }
-      })
+      .me(controller.signal)
+      .then(user => withSessionLock(() => {
+        const current = readSession()
+        if (!controller.signal.aborted && current?.id === initial.id) writeSession({ ...current, user })
+      }))
+      .catch(() => {})
       .finally(() => {
-        if (!cancelled) setRestoring(false)
+        if (!controller.signal.aborted) setRestoring(false)
       })
-    return () => {
-      cancelled = true
-    }
+    return () => controller.abort()
   }, [])
 
-  const login = useCallback(async (email, password) => {
-    const { user: u, accessToken } = await authApi.login(email, password)
-    persistSession(u, accessToken)
-    setUser(u)
-    return u
-  }, [])
-
-  const signup = useCallback(async (username, email, password) => {
-    const { user: u, accessToken } = await authApi.register(username, email, password)
-    persistSession(u, accessToken)
-    setUser(u)
-    return u
-  }, [])
-
-  const logout = useCallback(() => {
-    void authApi.logout().catch(() => {})
-    clearSession()
-    setUser(null)
-    navigate('/login')
+  const login = useCallback(async (email, password) => saveLogin(await authApi.login(email, password)), [])
+  const signup = useCallback(async (username, email, password) => saveLogin(await authApi.register(username, email, password)), [])
+  const logout = useCallback(async () => {
+    await signOut()
+    navigate('/login', { replace: true })
   }, [navigate])
 
-  // Where to send the user after auth screens
-  const redirectAfterAuth = location.state?.from || '/'
-
   const value = {
-    user,
+    user: session?.user ?? null,
+    accessToken: session?.accessToken ?? null,
     restoring,
     login,
     signup,
     logout,
-    getSocketCredentials, // handed to Frontend 2 for the Socket.IO handshake
   }
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
 }

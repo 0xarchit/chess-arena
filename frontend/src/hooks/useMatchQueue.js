@@ -5,17 +5,21 @@ import { createSocket, send } from '../api/realtime.js'
 
 export default function useMatchQueue() {
   const navigate = useNavigate()
-  const { user, getSocketCredentials } = useSession()
-  const token = user ? getSocketCredentials().token : null
+  const { accessToken: token } = useSession()
   const [searching, setSearching] = useState(null)
   const [since, setSince] = useState(null)
   const [error, setError] = useState('')
   const [suggestion, setSuggestion] = useState(false)
   const [ready, setReady] = useState(false)
+  const [challengeRevision, setChallengeRevision] = useState(0)
   const socketRef = useRef(null)
   const selection = useRef(null)
 
   useEffect(() => {
+    setReady(false)
+    setSearching(null)
+    setSince(null)
+    setSuggestion(false)
     if (!token) return
     const socket = createSocket(token)
     socketRef.current = socket
@@ -56,6 +60,9 @@ export default function useMatchQueue() {
     })
     socket.on('match:found', matched)
     socket.on('challenge:accepted', matched)
+    const updateChallenges = () => setChallengeRevision(value => value + 1)
+    socket.on('challenge:received', updateChallenges)
+    socket.on('challenge:closed', updateChallenges)
     socket.on('queue:suggestion', value => setSuggestion(value.kind === 'PLAY_AI'))
     socket.connect()
     return () => {
@@ -96,5 +103,5 @@ export default function useMatchQueue() {
     }
   }, [])
 
-  return { searching, since, suggestion, ready, error, start, cancel, clearError: () => setError('') }
+  return { searching, since, suggestion, ready, error, start, cancel, challengeRevision, retry: () => socketRef.current?.connect() }
 }

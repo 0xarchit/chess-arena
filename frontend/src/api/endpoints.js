@@ -1,5 +1,5 @@
 /** Typed wrappers around the endpoints Task 1 consumes (PS 02 section 10). */
-import { get, post, USE_MOCK } from './client.js'
+import { get, post, request, USE_MOCK } from './client.js'
 
 const categories = ['bullet', 'blitz', 'rapid']
 const outcomes = ['wins', 'losses', 'draws']
@@ -25,8 +25,7 @@ export const authApi = {
     post('/auth/register', { username, email, password }, { auth: false }),
   login: (email, password) =>
     post('/auth/login', USE_MOCK ? { username: email, password } : { email, password }, { auth: false }),
-  me: () => get('/auth/me'),
-  logout: () => post('/auth/logout'),
+  me: (signal) => get('/auth/me', { signal }),
 }
 
 export const usersApi = {
@@ -46,6 +45,7 @@ export const usersApi = {
 }
 
 export const gamesApi = {
+  active: (page, opts) => get(`/games/active?page=${page}&limit=6`, opts),
   pgn: async (gameId) => {
     const result = await get(`/games/${encodeURIComponent(gameId)}/pgn`, { responseType: 'text', auth: false })
     return typeof result === 'string' ? { pgn: result, filename: `${gameId}.pgn` } : result
@@ -62,10 +62,18 @@ export const gamesApi = {
 }
 
 export const challengesApi = {
-  create: ({ timeControl, rated, colour }) =>
-    post('/challenges', { timeControl, rated, colour }),
+  create: ({ timeControl, rated, colour, to }) =>
+    post('/challenges', { timeControl, rated, colour, to }),
+  list: (direction, page, opts) => get(`/challenges?direction=${direction}&page=${page}&limit=8`, opts),
   inspect: (token) => get(`/challenges/${encodeURIComponent(token)}`, { auth: false }),
-  accept: (token) => post(`/challenges/${token}/accept`, {}),
+  accept: (token) => post(`/challenges/${encodeURIComponent(token)}/accept`, {}),
+  close: (token, decision) => post(`/challenges/${encodeURIComponent(token)}/${decision}`, {}),
+}
+
+export const friendsApi = {
+  list: (status, page, opts) => get(`/friends?status=${status}&page=${page}&limit=8`, opts),
+  send: (username) => post('/friends/requests', { username }),
+  accept: (id) => request('PATCH', `/friends/requests/${encodeURIComponent(id)}/accept`),
 }
 
 export const leaderboardApi = {

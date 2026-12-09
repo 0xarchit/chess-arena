@@ -1,14 +1,4 @@
-/**
- * Shared REST client (PS 02 section 10 conventions).
- *
- * - Base URL comes from VITE_API_URL (no hard-coded URLs).
- * - Auth header: `Authorization: Bearer <accessToken>`.
- * - Success shape: { success: true, data, message? }
- * - Error shape:   { success: false, error: { code, message, details? } }
- *
- * When the backend is not reachable yet, the mock transport in
- * mockServer.js answers the same endpoints from local fixtures.
- */
+import { readSession, withSessionLock, writeSession } from '../auth/session.js'
 import mockServer from './mockServer.js'
 
 export const API_BASE = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '')
@@ -23,33 +13,21 @@ export class ApiError extends Error {
   }
 }
 
-export function getAccessToken() {
-  return localStorage.getItem('ca.accessToken')
-}
-
-export function setAccessToken(token) {
-  if (token) localStorage.setItem('ca.accessToken', token)
-  else localStorage.removeItem('ca.accessToken')
-}
-
-export async function request(method, path, { body, auth = true, responseType, signal } = {}) {
-  if (USE_MOCK) return mockServer(method, path, { body, auth })
-
+async function transport(method, path, { body, responseType, signal }, token) {
+  if (USE_MOCK) return mockServer(method, path, { body, token })
   let res
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...(auth && getAccessToken()
-          ? { Authorization: `Bearer ${getAccessToken()}` }
-          : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
       signal,
     })
   } catch (error) {
-    if (error.name === 'AbortError') throw error
+    if (signal?.aborted) throw error
     throw new ApiError('NETWORK_ERROR', 'Cannot reach the server. Check your connection.', 0)
   }
 
@@ -58,16 +36,11 @@ export async function request(method, path, { body, auth = true, responseType, s
   try {
     payload = await res.json()
   } catch {
-    /* non-JSON body */
+    signal?.throwIfAborted()
   }
 
   if (!res.ok || payload?.success === false) {
     const err = payload?.error
-    // 401 from an authenticated call means the session expired.
-    if (auth && (res.status === 401 || err?.code === 'ACCOUNT_BANNED')) {
-      setAccessToken(null)
-      window.dispatchEvent(new Event('arena:session-expired'))
-    }
     throw new ApiError(
       err?.code || 'REQUEST_FAILED',
       err?.message || `Request failed (${res.status})`,
@@ -76,6 +49,99 @@ export async function request(method, path, { body, auth = true, responseType, s
     )
   }
   return payload?.data ?? payload
+}
+
+const invalidSession = error => error.status === 401 || error.code === 'ACCOUNT_BANNED'
+const sameCredentials = (expected, current) =>
+  current?.id === expected.id && current.accessToken === expected.accessToken
+
+export function expireSession(session) {
+  return withSessionLock(() => {
+    if (sameCredentials(session, readSession())) writeSession(null)
+  })
+}
+
+function rotate(session) {
+  if (!session.refreshToken || Date.parse(session.refreshExpiresAt) <= Date.now()) return null
+  return transport('POST', '/auth/refresh', {
+    body: { refreshToken: session.refreshToken }, signal: AbortSignal.timeout(10000),
+  })
+}
+
+function refreshSession(previous) {
+  return withSessionLock(async () => {
+    const current = readSession()
+    if (current?.id !== previous.id) return null
+    if (current.accessToken !== previous.accessToken) return current
+
+    let tokens
+    try {
+      tokens = await rotate(current)
+    } catch (error) {
+      if (!invalidSession(error)) throw error
+    }
+
+    const latest = readSession()
+    if (latest?.id !== current.id) return null
+    if (!sameCredentials(current, latest)) return latest
+    const updated = tokens ? { ...tokens, id: current.id } : null
+    writeSession(updated)
+    return updated
+  })
+}
+
+export async function recoverSocketSession(token, code) {
+  const session = readSession()
+  if (!session || session.accessToken !== token) return
+  if (code === 'UNAUTHENTICATED') await refreshSession(session)
+  if (code === 'ACCOUNT_BANNED') await expireSession(session)
+}
+
+export async function signOut() {
+  const session = readSession()
+  if (!session) return
+  const current = await withSessionLock(() => {
+    const latest = readSession()
+    if (latest?.id !== session.id) return null
+    writeSession(null)
+    return latest
+  })
+  if (current && !USE_MOCK) void revokeSession(current).catch(() => {})
+}
+
+async function revokeSession(session) {
+  const logout = token => transport('POST', '/auth/logout', { signal: AbortSignal.timeout(10000) }, token)
+  try {
+    await logout(session.accessToken)
+  } catch (error) {
+    if (error.status !== 401) throw error
+    const tokens = await rotate(session)
+    if (tokens) await logout(tokens.accessToken)
+  }
+}
+
+export async function request(method, path, { auth = true, ...options } = {}) {
+  options.signal?.throwIfAborted()
+  const session = auth ? readSession() : null
+  try {
+    return await transport(method, path, options, session?.accessToken)
+  } catch (error) {
+    if (!session || !invalidSession(error)) throw error
+    options.signal?.throwIfAborted()
+    if (error.code === 'ACCOUNT_BANNED') {
+      await expireSession(session)
+      throw error
+    }
+    const updated = await refreshSession(session)
+    if (!updated || readSession()?.id !== updated.id) throw error
+    options.signal?.throwIfAborted()
+    try {
+      return await transport(method, path, options, updated.accessToken)
+    } catch (retryError) {
+      if (invalidSession(retryError)) await expireSession(updated)
+      throw retryError
+    }
+  }
 }
 
 export const get = (path, opts) => request('GET', path, opts)

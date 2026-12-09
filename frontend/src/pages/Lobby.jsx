@@ -5,7 +5,9 @@ import { useSession } from '../auth/SessionContext.jsx'
 import { gamesApi, usersApi } from '../api/endpoints.js'
 import { ErrorState, LoadingState } from '../components/States.jsx'
 import LiveGames from '../components/LiveGames.jsx'
+import ActiveGames from '../components/ActiveGames.jsx'
 import ChallengeCard from '../components/ChallengeCard.jsx'
+import LobbySocial from '../components/LobbySocial.jsx'
 import { ArenaMark, PlayerAvatar } from '../components/ArenaIdentity.jsx'
 import useMatchQueue from '../hooks/useMatchQueue.js'
 import { USE_MOCK } from '../api/client.js'
@@ -149,12 +151,13 @@ export default function Lobby() {
   return (
     <div className="arena-lobby">
       <ArenaHero />
+      {!USE_MOCK && user.role === 'PLAYER' && <ActiveGames key={user.id} />}
       <section id="quick-pair" className="arena-lobby-section" aria-labelledby="quick-pair-title">
         <header className="arena-section-head">
           <h2 id="quick-pair-title">Quick pairing</h2>
           <span className="arena-section-meta"><Radio size={15} />{queue.ready ? 'Rated matchmaking' : USE_MOCK ? 'Backend required' : 'Connecting to matchmaking'}</span>
         </header>
-        {queue.error && <ErrorState title="Queue unavailable" message={queue.error} />}
+        {queue.error && <ErrorState title="Queue unavailable" message={queue.error} onRetry={queue.ready ? undefined : queue.retry} />}
         {queue.searching ? <Searching queue={queue} rating={user.ratings?.[MODES.find(mode => mode.id === queue.searching)?.category]} /> : <ModeGrid ratings={user.ratings} queue={queue} />}
       </section>
       <div className="arena-lobby-lower">
@@ -165,7 +168,8 @@ export default function Lobby() {
         </section>
         <div className="arena-lobby-section arena-lobby-aside">
           <RecentForm history={history} name={name} />
-          <ChallengeCard />
+          {(USE_MOCK || user.role === 'PLAYER') && <ChallengeCard />}
+          {!USE_MOCK && user.role === 'PLAYER' && <LobbySocial key={user.id} challengeRevision={queue.challengeRevision} />}
         </div>
       </div>
     </div>

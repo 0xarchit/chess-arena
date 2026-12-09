@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
+import { passwordError, usernameHint, usernamePattern } from '../auth/accountRules.js'
 import ArenaAuth from '../components/ArenaAuth.jsx'
 
 export default function Signup() {
@@ -20,18 +21,14 @@ export default function Signup() {
     const errs = {}
     const u = form.username.trim()
     if (!u) errs.username = 'Choose a username.'
-    else if (!/^[a-zA-Z0-9_-]{3,20}$/.test(u))
-      errs.username = '3–20 characters: letters, numbers, - or _.'
+    else if (!usernamePattern.test(u)) errs.username = usernameHint
 
     if (!form.email.trim()) errs.email = 'Enter your email.'
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()))
       errs.email = 'That email address looks invalid.'
 
-    if (!form.password) errs.password = 'Choose a password.'
-    else if (form.password.length < 8)
-      errs.password = 'Use at least 8 characters.'
-    else if (!/[A-Z]/.test(form.password) || !/[0-9]/.test(form.password))
-      errs.password = 'Include at least one uppercase letter and one number.'
+    const invalidPassword = passwordError(form.password)
+    if (invalidPassword) errs.password = form.password ? invalidPassword : 'Choose a password.'
 
     if (form.confirm !== form.password)
       errs.confirm = 'Passwords do not match.'
@@ -49,7 +46,12 @@ export default function Signup() {
       await signup(form.username.trim(), form.email.trim(), form.password)
       navigate(location.state?.from || '/', { replace: true })
     } catch (err) {
-      setApiError(err.message || 'Registration failed. Please try again.')
+      const errors = Object.fromEntries((err.details ?? []).flatMap(({ path: [field], message }) => {
+        if (field === 'username') return [[field, usernameHint]]
+        return ['email', 'password'].includes(field) ? [[field, message]] : []
+      }))
+      if (Object.keys(errors).length) setFieldErrors(errors)
+      else setApiError(err.message || 'Registration failed. Please try again.')
     } finally {
       setPending(false)
     }
