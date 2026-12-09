@@ -4,8 +4,8 @@ Chess Arena supports rated multiplayer, casual challenges, unrated matches again
 
 ## Demo
 
-- [Play Chess Arena live](https://bit.ly/chess-arena-deployed)
-- [Watch the Chess Arena demo on YouTube](https://bit.ly/chess-arena-yt-video)
+- [Play Chess Arena live](https://go.0xarchit.is-a.dev/chess-arena-live)
+- [Watch the Chess Arena demo on YouTube](https://go.0xarchit.is-a.dev/chess-arena-ytvideo)
 
 ## Team
 
