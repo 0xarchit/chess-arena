@@ -15,6 +15,23 @@ const UCI_MOVE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const STARTUP_TIMEOUT_MS = 20000;
 const SEARCH_GRACE_MS = 5000;
 
+export function loadPosition(fen) {
+  if (typeof fen !== "string") throw new TypeError("Provide a FEN string.");
+
+  const fields = fen.trim().split(/\s+/);
+  if (fields.length !== 6 || !/^\d+$/.test(fields[4]) || !/^[1-9]\d*$/.test(fields[5])) {
+    throw new Error("Invalid FEN. Provide all six fields with valid move counters.");
+  }
+
+  const position = new Chess(fields.join(" "));
+  const turn = position.turn();
+  const [waitingKing] = position.findPiece({ color: turn === "w" ? "b" : "w", type: "k" });
+  if (position.isAttacked(waitingKing, turn)) {
+    throw new Error("Invalid FEN. The king of the side waiting to move is in check.");
+  }
+  return position;
+}
+
 function readAnalysis(line) {
   if (!line.startsWith("info depth ")) return null;
 
@@ -73,15 +90,8 @@ export function createLocalEngine({ workerUrl = "/stockfish/stockfish.js" } = {}
     if (!Number.isInteger(level) || level < 1 || level > AI_LEVELS.length) {
       throw new RangeError(`Choose an AI level from 1 to ${AI_LEVELS.length}.`);
     }
-    if (typeof fen !== "string") throw new TypeError("Provide a FEN string.");
 
-    const position = new Chess(fen.trim().replace(/\s+/g, " "));
-    const turn = position.turn();
-    const [waitingKing] = position.findPiece({ color: turn === "w" ? "b" : "w", type: "k" });
-    if (position.isAttacked(waitingKing, turn)) {
-      throw new Error("Invalid FEN. The king of the side waiting to move is in check.");
-    }
-
+    const position = loadPosition(fen);
     let analysis = { depth: null, score: null, pv: [] };
     if (position.isGameOver()) return { bestmove: null, ...analysis };
 

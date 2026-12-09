@@ -5,7 +5,9 @@
   "type": "module",
   "exports": "./src/engine.js",
   "scripts": {
-    "assets": "node scripts/prepare-engine.mjs"
+    "assets": "node scripts/prepare-engine.mjs",
+    "predev": "npm run assets",
+    "dev": "node scripts/dev.mjs"
   },
   "dependencies": {
     "chess.js": "1.4.0"

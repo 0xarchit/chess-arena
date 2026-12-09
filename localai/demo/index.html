@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Play vs Stockfish</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./demo.css">
+    <script type="importmap">
+      {
+        "imports": {
+          "chess.js": "./chess.js"
+        }
+      }
+    </script>
+    <script type="module" src="./demo.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Play vs Stockfish</h1>
+      <div class="arena">
+        <section class="game" aria-label="Game">
+          <div id="opponent" class="player"></div>
+          <div id="board" class="board" role="group" aria-label="Chess board"></div>
+          <div id="player" class="player"></div>
+          <div class="game-status">
+            <p id="status" role="status"></p>
+            <button id="retry" type="button" hidden>Retry move</button>
+          </div>
+        </section>
+
+        <aside class="sidebar" aria-label="Game settings and engine output">
+          <section class="panel">
+            <h2>Game settings</h2>
+            <form id="settings">
+              <div class="settings-fields">
+                <div>
+                  <label for="level">AI level</label>
+                  <select id="level" name="level"></select>
+                </div>
+                <div>
+                  <label for="side">Play as</label>
+                  <select id="side" name="side">
+                    <option value="w">White</option>
+                    <option value="b">Black</option>
+                  </select>
+                </div>
+              </div>
+              <button class="primary" type="submit">New game</button>
+            </form>
+          </section>
+
+          <section class="panel">
+            <h2>Last engine search</h2>
+            <dl class="engine-output">
+              <div><dt>Move</dt><dd id="bestmove">—</dd></div>
+              <div><dt>Depth</dt><dd id="depth">—</dd></div>
+              <div><dt>Eval for AI</dt><dd id="score">—</dd></div>
+            </dl>
+          </section>
+
+          <details class="panel">
+            <summary>Load a position</summary>
+            <form id="position-form">
+              <label for="fen">Position (FEN)</label>
+              <textarea id="fen" name="fen" rows="3" required spellcheck="false" autocomplete="off" aria-describedby="fen-error"></textarea>
+              <p id="fen-error" role="status"></p>
+              <button type="submit">Load position</button>
+            </form>
+          </details>
+        </aside>
+      </div>
+    </main>
+
+    <dialog id="promotion" aria-labelledby="promotion-title">
+      <h2 id="promotion-title">Promote pawn</h2>
+      <form method="dialog">
+        <button value="q">Queen</button>
+        <button value="r">Rook</button>
+        <button value="b">Bishop</button>
+        <button value="n">Knight</button>
+        <button value="">Cancel</button>
+      </form>
+    </dialog>
+  </body>
+</html>
