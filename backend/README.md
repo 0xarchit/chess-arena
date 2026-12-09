@@ -52,7 +52,7 @@ Connect to the API origin with `auth: { token: accessToken }`. Anonymous connect
 | Server → client | `queue:state` | `{ queued, since?, timeControl?, rated? }`. |
 | Server → client | `queue:suggestion` | `{ kind: "PLAY_AI" }` after 60 seconds. |
 | Server → client | `match:found` | `{ gameId, colour, opponent?, rematchOf? }`. |
-| Client → server | `game:join`, `game:leave` | `{ gameId }`. Join again on reconnect. |
+| Client → server | `game:join`, `game:leave` | `{ gameId }`. Join again on reconnect. AI game owners can subscribe for state, moves and timeouts. AI game moves still use REST. |
 | Client → server | `watch:join`, `watch:leave` | `{ gameId }`. |
 | Server → client | `game:state` | Full snapshot with FEN, players, moves, clocks, and status. Participants receive chat and opponent presence on join. |
 | Client → server | `game:move` | `{ gameId, uci, moveNo, promotion? }`. |

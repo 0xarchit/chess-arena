@@ -97,9 +97,11 @@ export function createGameService(config, publish) {
 
   async function join(gameId, userId, afterJoin) {
     return change(gameId, async (game, session, now) => {
-      const side = requireMember(game, userId);
+      const side = sideOf(game, userId);
+      if (!side) throw forbidden();
       const expired = await expireIfDue(game, session, now);
       if (expired) return expired;
+      if (game.mode === 'AI') return { game };
       if (game.status === 'ACTIVE' && game.disconnectedAt[side]) {
         game.disconnectedAt[side] = undefined;
         await game.save({ session });

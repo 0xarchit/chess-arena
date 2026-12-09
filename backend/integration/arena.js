@@ -209,6 +209,23 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await request(`/games/${aiId}/summary`, { token })).body.data.moments.length, 3);
   assert.equal((await request('/puzzles', { token })).status, 200);
 
+  const timedAi = await request('/games/ai', {
+    method: 'POST', token, body: { level: 2, colour: 'w', timeControl: '1+0' },
+  });
+  const timedAiId = timedAi.body.data.id;
+  const otherPlayer = await connect(bob.accessToken);
+  assert.equal((await emit(otherPlayer, 'game:join', { gameId: timedAiId })).error.code, 'FORBIDDEN');
+  assert.equal((await emit(spectator, 'watch:join', { gameId: timedAiId })).error.code, 'FORBIDDEN');
+  const aiOwner = await connect(token);
+  const aiState = event(aiOwner, 'game:state', state => state.id === timedAiId);
+  assert.ok((await emit(aiOwner, 'game:join', { gameId: timedAiId })).success);
+  assert.equal((await aiState).colour, 'w');
+  const aiOver = event(aiOwner, 'game:over', state => state.gameId === timedAiId);
+  await Game.updateOne({ _id: timedAiId }, {
+    $set: { 'clocks.wMs': 1, 'clocks.lastMoveAt': new Date(Date.now() - 2000), deadlineAt: new Date(Date.now() - 1000) },
+  });
+  assert.equal((await aiOver).reason, 'TIMEOUT');
+
   const disconnected = event(b, 'disconnect');
   const ban = await request(`/admin/users/${bob.user.id}`, {
     method: 'PATCH', token: admin.accessToken, body: { isBanned: true },

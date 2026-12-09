@@ -33,7 +33,6 @@ export function createRealtime(server, config) {
   const online = () => [...io.sockets.adapter.rooms.keys()].filter(key => key.startsWith('user:')).length;
 
   async function publish({ game, moved, ended, started, offered, declined, voided, rematchRequested, rematch }) {
-    if (game.mode === 'AI') return;
     const output = io.to(room(game.id));
     if (started) {
       const players = await playerViews([game]);
@@ -90,7 +89,7 @@ export function createRealtime(server, config) {
       const userId = identity?.user.id;
       if (identity) socket.join([userRoom(userId), sessionRoom(identity.sessionId)]);
       const watches = new Set();
-      const memberships = new Set();
+      const memberships = new Map();
       const rate = new Map();
 
       function handle(event, schema, fn, { role = 'PLAYER', max = 10 } = {}) {
@@ -143,8 +142,13 @@ export function createRealtime(server, config) {
             await socket.leave(watchingRoom(gameId));
             io.to(room(gameId)).emit('watch:viewers', { gameId, viewers: viewers(gameId) });
           }
-          memberships.add(gameId);
-          await socket.join([room(gameId), participantRoom(gameId)]);
+          const humanMatch = current.mode !== 'AI';
+          memberships.set(gameId, current.mode);
+          await socket.join(humanMatch ? [room(gameId), participantRoom(gameId)] : room(gameId));
+          if (!humanMatch) {
+            socket.emit('game:state', state);
+            return;
+          }
           const side = sideOf(current, userId);
           state.opponentConnected = peers.some(peer => peer.rooms.has(userRoom(playerAt(current, opposite(side)))));
           socket.emit('game:state', state);
@@ -158,7 +162,9 @@ export function createRealtime(server, config) {
         await socket.leave(watchingRoom(gameId));
         await socket.leave(participantRoom(gameId));
         if (watches.delete(gameId)) io.to(room(gameId)).emit('watch:viewers', { gameId, viewers: viewers(gameId) });
-        if (memberships.delete(gameId)) {
+        const mode = memberships.get(gameId);
+        memberships.delete(gameId);
+        if (mode && mode !== 'AI') {
           const absent = async () => !(await io.in(participantRoom(gameId)).fetchSockets())
             .some(peer => peer.rooms.has(userRoom(userId)));
           if (await absent()) {
@@ -227,7 +233,7 @@ export function createRealtime(server, config) {
 
       socket.on('disconnect', () => {
         if (identity) queue.leave(userId, socket.id, true).catch(console.error);
-        for (const gameId of new Set([...watches, ...memberships])) leave(gameId).catch(console.error);
+        for (const gameId of new Set([...watches, ...memberships.keys()])) leave(gameId).catch(console.error);
       });
     });
     return queue;
