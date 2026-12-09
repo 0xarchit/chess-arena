@@ -1,0 +1,281 @@
+import { randomInt } from 'node:crypto';
+import { Chess } from 'chess.js';
+import mongoose from 'mongoose';
+import { Chat, Game, User } from './db.js';
+import { ArenaError, notFound } from './http.js';
+import { forbidden } from './auth.js';
+import {
+  controls, displayClocks, DRAW, opposite, playerAt, replay, sideOf, terminal, timeExpired, win,
+} from './chess.js';
+import { recordResult, revertResult } from './rating.js';
+
+const open = ['WAITING', 'ACTIVE'];
+const gameOver = () => new ArenaError(409, 'GAME_OVER', 'This game has already ended.');
+const notActive = () => new ArenaError(409, 'GAME_NOT_ACTIVE', 'The game is waiting for both players.');
+const illegal = () => new ArenaError(400, 'ILLEGAL_MOVE', 'That move is illegal.');
+export const conflict = message => new ArenaError(409, 'CONFLICT', message);
+export const claimDelayMs = 60000;
+
+export function createGameService(config, publish) {
+  const locks = new Map();
+
+  function serial(gameId, task) {
+    const operation = (locks.get(gameId) ?? Promise.resolve()).catch(() => {}).then(task);
+    locks.set(gameId, operation);
+    return operation.finally(() => {
+      if (locks.get(gameId) === operation) locks.delete(gameId);
+    });
+  }
+
+  async function load(gameId, session) {
+    const game = await Game.findById(gameId).session(session ?? null);
+    if (!game) throw notFound('Game not found.');
+    return game;
+  }
+
+  async function create({ first, second, label, rated, mode, colour = 'random', aiLevel }, session) {
+    const firstWhite = colour === 'random' ? randomInt(2) === 0 : colour === 'w';
+    const ai = mode === 'AI';
+    const now = Date.now();
+    const { baseMs, incMs, category } = controls[label];
+    const fen = new Chess().fen();
+    const [game] = await Game.create([{
+      white: firstWhite ? first : second, black: firstWhite ? second : first,
+      mode, rated: ai ? false : rated, aiLevel,
+      status: ai ? 'ACTIVE' : 'WAITING',
+      timeControl: { label, baseMs, incMs, category },
+      initialFen: fen, fen, turn: 'w',
+      clocks: { wMs: baseMs, bMs: baseMs, lastMoveAt: ai ? new Date(now) : null },
+      deadlineAt: new Date(now + (ai ? baseMs : config.ABORT_WINDOW_MS)),
+    }], { session });
+    return game;
+  }
+
+  async function finish(game, ending, now, session) {
+    const aborted = ending.result === '*';
+    const clocks = displayClocks(game, now);
+    game.clocks = { wMs: clocks.w, bMs: clocks.b, lastMoveAt: null };
+    game.status = aborted ? 'ABORTED' : 'FINISHED';
+    game.result = ending.result;
+    game.endReason = ending.reason;
+    game.endedAt = new Date(now);
+    game.deadlineAt = null;
+    game.drawOffer = undefined;
+    if (!aborted) await recordResult(game, session, config.ELO_K);
+    return game.save({ session });
+  }
+
+  async function change(gameId, update) {
+    return serial(gameId, async () => {
+      const result = await mongoose.connection.transaction(async session => {
+        const game = await load(gameId, session);
+        return update(game, session, Date.now());
+      });
+      if (result.changed) await publish(result);
+      if (result.error) throw result.error;
+      return result.game;
+    });
+  }
+
+  async function expireIfDue(game, session, now) {
+    const ending = open.includes(game.status) ? timeExpired(game, now) : null;
+    if (!ending) return null;
+    await finish(game, ending, now, session);
+    return { game, changed: true, ended: true };
+  }
+
+  function requireMember(game, userId) {
+    const side = sideOf(game, userId);
+    if (!side || game.mode === 'AI') throw forbidden();
+    return side;
+  }
+
+  async function join(gameId, userId) {
+    return change(gameId, async (game, session, now) => {
+      const side = requireMember(game, userId);
+      const expired = await expireIfDue(game, session, now);
+      if (expired) return expired;
+      if (game.status === 'ACTIVE' && game.disconnectedAt[side]) {
+        game.disconnectedAt[side] = undefined;
+        await game.save({ session });
+      }
+      if (game.status !== 'WAITING' || game.joined.includes(userId)) return { game };
+      game.joined.push(userId);
+      const started = game.joined.length === 2;
+      if (started) {
+        game.status = 'ACTIVE';
+        game.deadlineAt = new Date(now + config.ABORT_WINDOW_MS);
+      }
+      await game.save({ session });
+      return { game, changed: started, started };
+    });
+  }
+
+  async function disconnect(gameId, userId, stillAbsent) {
+    return change(gameId, async (game, session, now) => {
+      const side = requireMember(game, userId);
+      if (game.status === 'ACTIVE' && !game.disconnectedAt[side] && await stillAbsent()) {
+        game.disconnectedAt[side] = new Date(now);
+        await game.save({ session });
+      }
+      return { game };
+    });
+  }
+
+  async function move(gameId, userId, input, ai = false) {
+    return change(gameId, async (game, session, now) => {
+      const side = sideOf(game, userId);
+      if (!side || ai !== (game.mode === 'AI')) throw forbidden();
+      if (!open.includes(game.status)) throw gameOver();
+      const expired = await expireIfDue(game, session, now);
+      if (expired) return { ...expired, error: gameOver() };
+      if (game.status !== 'ACTIVE') throw notActive();
+      if (!ai && side !== game.turn) throw new ArenaError(409, 'NOT_YOUR_TURN', 'Wait for your turn.');
+      if (input.moveNo !== game.moves.length + 1) {
+        throw new ArenaError(409, 'STALE_MOVE', 'The board has changed. Resync and try again.');
+      }
+      const board = replay(game);
+      const from = input.uci.slice(0, 2);
+      const to = input.uci.slice(2, 4);
+      const promotion = input.uci[4] ?? input.promotion;
+      if (input.uci[4] && input.promotion && input.uci[4] !== input.promotion) throw illegal();
+      const legal = board.moves({ square: from, verbose: true })
+        .some(candidate => candidate.to === to && candidate.promotion === promotion);
+      if (!legal) throw illegal();
+      const played = board.move({ from, to, promotion });
+      const colour = game.turn;
+      const clocks = displayClocks(game, now);
+      clocks[colour] += game.timeControl.incMs;
+      game.moves.push({
+        uci: from + to + (promotion ?? ''), san: played.san, fen: board.fen(), by: colour,
+        timeLeftMs: clocks[colour], at: new Date(now),
+      });
+      game.fen = board.fen();
+      game.turn = board.turn();
+      game.clocks = { wMs: clocks.w, bMs: clocks.b, lastMoveAt: new Date(now) };
+      game.deadlineAt = new Date(now + clocks[game.turn]);
+      if (game.drawOffer && game.drawOffer !== colour) game.drawOffer = undefined;
+      const ending = terminal(board);
+      if (ending) await finish(game, ending, now, session);
+      else await game.save({ session });
+      return { game, changed: true, moved: true, ended: Boolean(ending) };
+    });
+  }
+
+  async function action(gameId, userId, actionName, ai = false, opponentAbsent) {
+    return change(gameId, async (game, session, now) => {
+      const side = ai ? sideOf(game, userId) : requireMember(game, userId);
+      if (!side || ai !== (game.mode === 'AI')) throw forbidden();
+      if (!open.includes(game.status)) throw gameOver();
+      const expired = await expireIfDue(game, session, now);
+      if (expired) return { ...expired, error: gameOver() };
+      if (actionName === 'abort' && game.moves.length < 2) {
+        await finish(game, { result: '*', reason: 'ABORT' }, now, session);
+        return { game, changed: true, ended: true };
+      }
+      if (game.status !== 'ACTIVE') throw notActive();
+      if (actionName === 'draw-offer' && !ai) {
+        if (game.drawOffer) throw conflict('A draw offer is already pending.');
+        game.drawOffer = side;
+        await game.save({ session });
+        return { game, changed: true, offered: true };
+      }
+      if (actionName === 'draw-decline' && game.drawOffer === opposite(side)) {
+        game.drawOffer = undefined;
+        await game.save({ session });
+        return { game, changed: true, declined: true };
+      }
+      let ending;
+      if (actionName === 'resign') ending = { result: win(opposite(side)), reason: 'RESIGN' };
+      if (actionName === 'draw-accept' && game.drawOffer === opposite(side)) ending = { result: DRAW, reason: 'AGREEMENT' };
+      if (actionName === 'claim-win') {
+        const since = game.disconnectedAt[opposite(side)];
+        if (!since || now - +since < claimDelayMs || !(await opponentAbsent())) {
+          throw conflict('The opponent must be disconnected for 60 seconds.');
+        }
+        ending = { result: win(side), reason: 'DISCONNECT' };
+      }
+      if (!ending) throw conflict('That action is unavailable.');
+      await finish(game, ending, now, session);
+      return { game, changed: true, ended: true };
+    });
+  }
+
+  async function requestRematch(gameId, userId) {
+    return change(gameId, async (game, session) => {
+      requireMember(game, userId);
+      if (!['FINISHED', 'ABORTED'].includes(game.status)) throw conflict('Finish the game before requesting a rematch.');
+      if (game.rematchGameId || game.rematch.includes(userId)) return { game };
+      game.rematch.push(userId);
+      let rematch;
+      if (game.rematch.length === 2) {
+        const players = await User.countDocuments({ _id: { $in: [game.white, game.black] }, isBanned: false }).session(session);
+        if (players !== 2) throw conflict('A player is unavailable.');
+        rematch = await create({
+          first: game.black, second: game.white, colour: 'w', label: game.timeControl.label,
+          rated: game.rated, mode: game.mode,
+        }, session);
+        game.rematchGameId = rematch.id;
+      }
+      await game.save({ session });
+      return { game, changed: true, rematchRequested: true, rematch };
+    });
+  }
+
+  async function voidGame(gameId) {
+    return change(gameId, async (game, session) => {
+      if (game.status === 'VOIDED') return { game };
+      if (game.status !== 'FINISHED') throw conflict('Only a finished game can be voided.');
+      await revertResult(game, session);
+      game.status = 'VOIDED';
+      await game.save({ session });
+      return { game, changed: true, voided: true };
+    });
+  }
+
+  async function expireDue() {
+    const due = await Game.find({ status: { $in: open }, deadlineAt: { $lte: new Date() } })
+      .sort({ deadlineAt: 1 }).limit(100).select('_id').lean();
+    const results = await Promise.allSettled(due.map(({ _id }) => change(String(_id), async (game, session, now) =>
+      (await expireIfDue(game, session, now)) ?? { game },
+    )));
+    for (const result of results) if (result.status === 'rejected') console.error(result.reason);
+  }
+
+  return { create, load, join, disconnect, move, action, requestRematch, voidGame, expireDue, requireMember };
+}
+
+export async function playerViews(games) {
+  const ids = [...new Set(games.flatMap(game => [game.white, game.black]))].filter(id => id !== 'AI');
+  const users = await User.find({ _id: { $in: ids } }).select('username ratings').lean();
+  return new Map(users.map(user => [String(user._id), user]));
+}
+
+export function gameView(game, players, viewerId, now = Date.now()) {
+  const player = id => ({
+    id, username: id === 'AI' ? 'Stockfish' : players.get(id)?.username ?? 'Unknown player',
+    rating: players.get(id)?.ratings?.[game.timeControl.category] ?? null,
+  });
+  return {
+    id: game.id ?? String(game._id), white: player(game.white), black: player(game.black),
+    colour: sideOf(game, viewerId), timeControl: game.timeControl,
+    mode: game.mode, rated: game.rated, aiLevel: game.aiLevel, status: game.status,
+    initialFen: game.initialFen, fen: game.fen, turn: game.turn, moves: game.moves,
+    moveNo: game.moves.length, clocks: displayClocks(game, now), serverTs: now,
+    deadlineAt: game.deadlineAt, clockRunning: game.status === 'ACTIVE' && Boolean(game.clocks.lastMoveAt),
+    result: game.result, reason: game.endReason, ratingBefore: game.ratingBefore, ratingDelta: game.ratingDelta,
+    drawOffer: game.drawOffer, rematchGameId: game.rematchGameId, chatDisabled: game.chatDisabled,
+    createdAt: game.createdAt, endedAt: game.endedAt,
+  };
+}
+
+export async function snapshot(game, userId) {
+  const players = await playerViews([game]);
+  const view = gameView(game, players, userId);
+  if (view.colour && game.mode !== 'AI') {
+    view.opponentDisconnectedAt = game.disconnectedAt?.[opposite(view.colour)] ?? null;
+    const chat = await Chat.find({ gameId: view.id }).sort({ _id: 1 }).select('-gameId').lean();
+    view.chat = chat;
+  }
+  return view;
+}

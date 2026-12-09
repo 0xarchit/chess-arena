@@ -11,7 +11,7 @@
  * On mobile the panel stacks below the board.
  */
 import { useParams } from 'react-router-dom';
-import { useSession } from '../context/SessionContext.jsx';
+import { useSession } from '../auth/SessionContext.jsx';
 import { useGameRoom } from '../hooks/useGameRoom.js';
 import ChessBoard from '../components/ChessBoard.jsx';
 import Clock from '../components/Clock.jsx';
@@ -25,7 +25,8 @@ import { useMemo, useState } from 'react';
 
 export default function GameRoom() {
   const { id: gameId } = useParams();
-  const { token, user } = useSession();
+  const { user, getSocketCredentials } = useSession();
+  const { token } = getSocketCredentials();
   const [showChat, setShowChat] = useState(true);
   const [drawOfferPending, setDrawOfferPending] = useState(false);
 

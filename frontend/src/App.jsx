@@ -1,46 +1,37 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { useSession } from './context/SessionContext.jsx';
-import NavBar from './components/NavBar.jsx';
-import ToastContainer from './components/ToastContainer.jsx';
-
-// Pages — Task 2 owns these
-import GameRoom from './pages/GameRoom.jsx';
-import WatchRoom from './pages/WatchRoom.jsx';
-
-// Stubs for other tasks (Task 1 / Task 3 will replace these)
-import LobbyStub from './pages/stubs/LobbyStub.jsx';
-import LoginStub from './pages/stubs/LoginStub.jsx';
-
-function ProtectedRoute({ children }) {
-  const { token } = useSession();
-  if (!token) return <Navigate to="/login" replace />;
-  return children;
-}
+import { Routes, Route } from 'react-router-dom'
+import Layout from './components/Layout.jsx'
+import RequireAuth from './components/RequireAuth.jsx'
+import ToastContainer from './components/ToastContainer.jsx'
+import Lobby from './pages/Lobby.jsx'
+import Login from './pages/Login.jsx'
+import Signup from './pages/Signup.jsx'
+import Profile from './pages/Profile.jsx'
+import Leaderboard from './pages/Leaderboard.jsx'
+import NotImplemented from './pages/NotImplemented.jsx'
+import GameRoom from './pages/GameRoom.jsx'
+import WatchRoom from './pages/WatchRoom.jsx'
 
 export default function App() {
   return (
     <>
-      <NavBar />
       <ToastContainer />
       <Routes>
-        {/* Task 1 owns these — stubs keep routing intact */}
-        <Route path="/"         element={<LobbyStub />} />
-        <Route path="/login"    element={<LoginStub />} />
-        <Route path="/signup"   element={<LoginStub />} />
-
-        {/* Task 2 — Live game & spectating */}
-        <Route
-          path="/game/:id"
-          element={
-            <ProtectedRoute>
-              <GameRoom />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/watch/:id" element={<WatchRoom />} />
-
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route element={<Layout />}>
+          <Route index element={<RequireAuth><Lobby /></RequireAuth>} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/u/:username" element={<Profile />} />
+          <Route path="/leaderboard" element={<Leaderboard />} />
+          <Route
+            path="/game/:id"
+            element={<RequireAuth><GameRoom /></RequireAuth>}
+          />
+          <Route path="/watch/:id" element={<WatchRoom />} />
+          <Route path="/review/:gameId" element={<NotImplemented owner="Frontend 3 (AI review)" />} />
+          <Route path="/ai" element={<NotImplemented owner="Frontend 3 (Play vs AI)" />} />
+          <Route path="*" element={<NotImplemented owner="nobody" />} />
+        </Route>
       </Routes>
     </>
-  );
+  )
 }

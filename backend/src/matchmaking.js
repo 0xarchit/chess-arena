@@ -1,0 +1,133 @@
+import { randomBytes } from 'node:crypto';
+import mongoose from 'mongoose';
+import { Challenge, User } from './db.js';
+import { ArenaError, notFound } from './http.js';
+import { conflict } from './games.js';
+
+export const ratingBand = waitedMs => 100 + 50 * Math.floor(Math.max(0, waitedMs) / 10000);
+
+export function createQueue(games, notify) {
+  const waiting = new Map();
+  let pending = Promise.resolve();
+  function run(job) {
+    pending = pending.catch(() => {}).then(job);
+    return pending;
+  }
+
+  async function match() {
+    const now = Date.now();
+    const pool = [...waiting.values()];
+    for (const first of pool) {
+      if (!waiting.has(first.userId)) continue;
+      const candidates = pool.filter(second => (
+        second.userId !== first.userId && waiting.has(second.userId) &&
+        first.timeControl === second.timeControl && first.rated === second.rated &&
+        (!first.rated || Math.abs(first.rating - second.rating) <=
+          Math.max(ratingBand(now - first.since), ratingBand(now - second.since)))
+      ));
+      if (!candidates.length) {
+        if (now - first.since >= 60000 && !first.suggested) {
+          first.suggested = true;
+          for (const id of first.sockets) notify(id, 'queue:suggestion', { kind: 'PLAY_AI' });
+        }
+        continue;
+      }
+      const second = candidates[0];
+      const game = await games.create({
+        first: first.userId, second: second.userId, label: first.timeControl, rated: first.rated, mode: 'MATCHMAKING',
+      });
+      waiting.delete(first.userId);
+      waiting.delete(second.userId);
+      const firstWhite = game.white === first.userId;
+      for (const id of first.sockets) notify(id, 'match:found', {
+        gameId: game.id, colour: firstWhite ? 'w' : 'b', opponent: { username: second.username, rating: second.rating },
+      });
+      for (const id of second.sockets) notify(id, 'match:found', {
+        gameId: game.id, colour: firstWhite ? 'b' : 'w', opponent: { username: first.username, rating: first.rating },
+      });
+    }
+  }
+  return {
+    join: (entry, socketId) => run(async () => {
+      const current = waiting.get(entry.userId);
+      if (current && current.timeControl === entry.timeControl && current.rated === entry.rated) {
+        current.sockets.add(socketId);
+      } else {
+        waiting.set(entry.userId, { ...entry, since: Date.now(), sockets: new Set([socketId]) });
+      }
+      const queued = waiting.get(entry.userId);
+      notify(socketId, 'queue:state', { queued: true, since: queued.since, timeControl: queued.timeControl, rated: queued.rated });
+      await match();
+      return { queued: waiting.has(entry.userId) };
+    }),
+    leave: (userId, socketId, disconnecting = false) => run(() => {
+      const entry = waiting.get(userId);
+      if (!entry) return { queued: false };
+      if (disconnecting) {
+        entry.sockets.delete(socketId);
+        if (!entry.sockets.size) waiting.delete(userId);
+      } else {
+        waiting.delete(userId);
+        for (const id of entry.sockets) notify(id, 'queue:state', { queued: false });
+      }
+      return { queued: false };
+    }),
+    tick: () => run(match),
+  };
+}
+
+export function createChallenges(games, notify) {
+  async function create(userId, input) {
+    let target;
+    if (input.to) {
+      target = await User.findOne({ usernameKey: input.to.toLowerCase(), role: 'PLAYER', isBanned: false });
+      if (!target) throw notFound('Player not found.');
+      if (target.id === userId) throw conflict('Choose another player.');
+    }
+    const challenge = await Challenge.create({
+      from: userId, to: target?.id, token: randomBytes(24).toString('base64url'),
+      timeControl: input.timeControl, rated: input.rated, colour: input.colour,
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+    });
+    const invitation = view(challenge);
+    if (target) notify(target.id, 'challenge:received', invitation);
+    return invitation;
+  }
+
+  function view(challenge) {
+    const { token, timeControl, rated, colour, expiresAt, gameId } = challenge;
+    return { token, timeControl, rated, colour, expiresAt, gameId, invitePath: `/challenge/${token}` };
+  }
+
+  async function usable(token, session) {
+    const challenge = await Challenge.findOne({ token }).session(session ?? null);
+    if (!challenge) throw notFound('Challenge not found.');
+    if (+challenge.expiresAt <= Date.now()) throw new ArenaError(410, 'CHALLENGE_EXPIRED', 'This invitation expired.');
+    return challenge;
+  }
+
+  async function accept(token, recipient) {
+    const { game, inviter, created } = await mongoose.connection.transaction(async session => {
+      const challenge = await usable(token, session);
+      if (challenge.from === recipient) throw conflict('Send the invitation to another player.');
+      if (challenge.to && challenge.to !== recipient) throw new ArenaError(403, 'FORBIDDEN', 'This invitation belongs to another player.');
+      if (challenge.gameId) return {
+        game: await games.load(challenge.gameId, session), inviter: challenge.from, created: false,
+      };
+      const from = await User.findOne({ _id: challenge.from, role: 'PLAYER', isBanned: false }).session(session);
+      if (!from) throw conflict('The inviting player is unavailable.');
+      const game = await games.create({
+        first: challenge.from, second: recipient, label: challenge.timeControl,
+        rated: challenge.rated, colour: challenge.colour, mode: 'CHALLENGE',
+      }, session);
+      challenge.to = recipient;
+      challenge.gameId = game.id;
+      await challenge.save({ session });
+      return { game, inviter: challenge.from, created: true };
+    });
+    if (created) notify(inviter, 'challenge:accepted', { gameId: game.id, colour: game.white === inviter ? 'w' : 'b' });
+    return { gameId: game.id, colour: game.white === recipient ? 'w' : 'b' };
+  }
+
+  return { create, accept, inspect: async token => view(await usable(token)) };
+}

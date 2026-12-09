@@ -1,0 +1,20 @@
+import { z } from 'zod';
+
+const settings = z.object({
+  PORT: z.coerce.number().int().min(1).max(65535).default(5000),
+  MONGO_URI: z.string().min(1),
+  JWT_SECRET: z.string().min(32),
+  CLIENT_URL: z.string().default('http://localhost:5173'),
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  ELO_K: z.coerce.number().int().min(1).max(100).default(32),
+  ABORT_WINDOW_MS: z.coerce.number().int().min(100).default(20000),
+  ANALYSIS_DEPTH: z.coerce.number().int().min(1).max(20).default(12),
+  AI_API_KEY: z.string().optional(),
+  AI_API_URL: z.url().default('https://api.openai.com/v1/chat/completions'),
+  AI_MODEL: z.string().default('gpt-4o-mini'),
+});
+
+export function readConfig(env = process.env) {
+  const config = settings.parse(env);
+  return { ...config, origins: config.CLIENT_URL.split(',').map(url => new URL(url.trim()).origin) };
+}

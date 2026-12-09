@@ -1,0 +1,499 @@
+{
+  "info": {
+    "name": "Chess Arena Backend",
+    "description": "Local API examples. Run Login as the demo player or admin to set the bearer token. Use a second player account when accepting a challenge.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "origin",
+      "value": "http://localhost:5000"
+    },
+    {
+      "key": "email",
+      "value": "arena_riya@example.test"
+    },
+    {
+      "key": "password",
+      "value": "ArenaDemo2026"
+    },
+    {
+      "key": "username",
+      "value": "arena_riya"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "gameId",
+      "value": ""
+    },
+    {
+      "key": "challengeToken",
+      "value": ""
+    },
+    {
+      "key": "reportId",
+      "value": ""
+    },
+    {
+      "key": "playerId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth and health",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/health",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/auth/register",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"example_player\",\n  \"email\": \"example_player@example.test\",\n  \"password\": \"example-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) {",
+                  "  const data = pm.response.json().data;",
+                  "  const value = data.accessToken;",
+                  "  if (value) pm.collectionVariables.set('token', value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/auth/me"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Games and players",
+      "item": [
+        {
+          "name": "Online players",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/platform",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Live games",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/games/live?page=1&limit=20",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Game snapshot",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/games/{{gameId}}",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Download PGN",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/games/{{gameId}}/pgn",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Profile",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/users/{{username}}",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Game history",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/users/{{username}}/games?category=blitz",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Leaderboard",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/leaderboard?category=blitz&page=1",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Create challenge",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/challenges",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"timeControl\": \"3+2\",\n  \"rated\": false,\n  \"colour\": \"random\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) {",
+                  "  const data = pm.response.json().data;",
+                  "  const value = data.token;",
+                  "  if (value) pm.collectionVariables.set('challengeToken', value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inspect challenge",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/challenges/{{challengeToken}}",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Accept challenge",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/challenges/{{challengeToken}}/accept"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) {",
+                  "  const data = pm.response.json().data;",
+                  "  const value = data.gameId ?? data.id;",
+                  "  if (value) pm.collectionVariables.set('gameId', value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Report opponent",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/reports",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"gameId\": \"{{gameId}}\",\n  \"reportedId\": \"{{playerId}}\",\n  \"reason\": \"Describe the incident here.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) {",
+                  "  const data = pm.response.json().data;",
+                  "  const value = data.id;",
+                  "  if (value) pm.collectionVariables.set('reportId', value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "AI games and review",
+      "item": [
+        {
+          "name": "Create AI game",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/games/ai",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"level\": 3,\n  \"colour\": \"w\",\n  \"timeControl\": \"5+0\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) {",
+                  "  const data = pm.response.json().data;",
+                  "  const value = data.gameId ?? data.id;",
+                  "  if (value) pm.collectionVariables.set('gameId', value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Submit AI-game move",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/games/ai/{{gameId}}/moves",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"uci\": \"e2e4\",\n  \"moveNo\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Resign AI game",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/games/ai/{{gameId}}/resign"
+          }
+        },
+        {
+          "name": "Abort AI game",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/games/ai/{{gameId}}/abort"
+          }
+        },
+        {
+          "name": "Queue analysis",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/games/{{gameId}}/analysis"
+          }
+        },
+        {
+          "name": "Get analysis",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/games/{{gameId}}/analysis"
+          }
+        },
+        {
+          "name": "Explain a move",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/coach/explain",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"gameId\": \"{{gameId}}\",\n  \"ply\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Review summary",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/games/{{gameId}}/summary"
+          }
+        },
+        {
+          "name": "My puzzles",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/puzzles"
+          }
+        },
+        {
+          "name": "Attempt puzzle",
+          "request": {
+            "method": "POST",
+            "url": "{{origin}}/api/v1/puzzles/{{gameId}}/1/attempt",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"uci\": \"e2e4\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Moderation",
+      "item": [
+        {
+          "name": "Admin dashboard",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/admin/stats"
+          }
+        },
+        {
+          "name": "Users",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/admin/users?page=1"
+          }
+        },
+        {
+          "name": "Reports",
+          "request": {
+            "method": "GET",
+            "url": "{{origin}}/api/v1/admin/reports?status=OPEN"
+          }
+        },
+        {
+          "name": "Update a report",
+          "request": {
+            "method": "PATCH",
+            "url": "{{origin}}/api/v1/admin/reports/{{reportId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"UPHELD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Ban an account",
+          "request": {
+            "method": "PATCH",
+            "url": "{{origin}}/api/v1/admin/users/{{playerId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isBanned\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Void a finished game",
+          "request": {
+            "method": "PATCH",
+            "url": "{{origin}}/api/v1/admin/games/{{gameId}}/void"
+          }
+        }
+      ]
+    }
+  ]
+}

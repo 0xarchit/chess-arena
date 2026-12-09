@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import mongoose from 'mongoose';
+import { io } from 'socket.io-client';
+import { createArena } from '../src/app.js';
+import { readConfig } from '../src/config.js';
+import { Game, connectDb, User } from '../src/db.js';
+
+const database = process.env.TEST_MONGO_URI;
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+function event(socket, name, match = () => true) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off(name, receive);
+      reject(new Error(`Timed out waiting for ${name}`));
+    }, 6000);
+    function receive(payload) {
+      if (!match(payload)) return;
+      clearTimeout(timer);
+      socket.off(name, receive);
+      resolve(payload);
+    }
+    socket.on(name, receive);
+  });
+}
+async function emit(socket, name, body = {}) {
+  return socket.timeout(6000).emitWithAck(name, body);
+}
+
+test('Chess Arena API, realtime, and transactional persistence', { skip: !database, timeout: 90000 }, async t => {
+  const uri = new URL(database);
+  assert.match(uri.pathname, /_test$/, 'Point TEST_MONGO_URI at a named test database.');
+  uri.pathname = `/chess_arena_${randomUUID().replaceAll('-', '')}_test`;
+  const config = readConfig({
+    MONGO_URI: uri.href, JWT_SECRET: 'integration-test-secret-with-32-characters', ABORT_WINDOW_MS: '3000', ANALYSIS_DEPTH: '5',
+  });
+  await connectDb(config.MONGO_URI);
+  const arena = createArena(config);
+  const sockets = new Set();
+  t.after(async () => {
+    for (const socket of sockets) socket.disconnect();
+    await arena.close();
+    await mongoose.connection.dropDatabase();
+    await mongoose.disconnect();
+  });
+  await new Promise(resolve => arena.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${arena.server.address().port}/api/v1`;
+  async function request(path, { method = 'GET', body, token } = {}) {
+    const response = await fetch(base + path, {
+      method,
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = response.headers.get('content-type')?.includes('json') ? await response.json() : await response.text();
+    return { status: response.status, body: data };
+  }
+  async function register(username) {
+    const result = await request('/auth/register', {
+      method: 'POST', body: { username, email: `${username}@example.test`, password: 'demo-password' },
+    });
+    assert.equal(result.status, 201);
+    return result.body.data;
+  }
+  async function connect(token) {
+    const socket = io(base.replace('/api/v1', ''), { auth: token ? { token } : {}, transports: ['websocket'], autoConnect: false });
+    sockets.add(socket);
+    const connected = event(socket, 'connect');
+    socket.connect();
+    await connected;
+    return socket;
+  }
+
+  const alice = await register('alice');
+  const bob = await register('bob');
+  const admin = await register('admin');
+  await User.updateOne({ _id: admin.user.id }, { role: 'ADMIN' });
+  assert.equal((await request('/admin/stats', { token: alice.accessToken })).status, 403);
+  assert.equal((await request('/admin/stats', { token: admin.accessToken })).status, 200);
+
+  const a = await connect(alice.accessToken);
+  let b = await connect(bob.accessToken);
+  const spectator = await connect();
+  const aMatch = event(a, 'match:found');
+  const bMatch = event(b, 'match:found');
+  assert.equal((await emit(a, 'queue:join', { timeControl: '3+2' })).data.queued, true);
+  assert.equal((await emit(b, 'queue:join', { timeControl: '3+2' })).success, true);
+  const match = await aMatch;
+  const gameId = match.gameId;
+  assert.notEqual(match.colour, (await bMatch).colour);
+  await emit(a, 'game:join', { gameId });
+  await emit(b, 'game:join', { gameId });
+  assert.ok((await emit(spectator, 'watch:join', { gameId })).success);
+  assert.equal((await emit(spectator, 'game:move', { gameId, uci: 'e2e4', moveNo: 1 })).error.code, 'UNAUTHENTICATED');
+  const white = match.colour === 'w' ? a : b;
+  const other = white === a ? b : a;
+  const firstMove = event(spectator, 'game:moved');
+  assert.equal((await emit(other, 'game:move', { gameId, uci: 'e7e5', moveNo: 1 })).error.code, 'NOT_YOUR_TURN');
+  assert.equal((await emit(white, 'game:move', { gameId, uci: 'e2e5', moveNo: 1 })).error.code, 'ILLEGAL_MOVE');
+  assert.ok((await emit(white, 'game:move', { gameId, uci: 'e2e4', moveNo: 1 })).success);
+  assert.equal((await firstMove).clocks.w, 182000);
+  assert.equal((await emit(other, 'game:move', { gameId, uci: 'e7e5', moveNo: 1 })).error.code, 'STALE_MOVE');
+  await emit(a, 'chat:message', { gameId, text: '<b>shit</b>' });
+  const offline = event(a, 'opponent:status', data => !data.connected);
+  b.disconnect();
+  assert.ok((await offline).claimAt);
+  assert.equal((await emit(a, 'game:claim-win', { gameId })).error.code, 'CONFLICT');
+  b = await connect(bob.accessToken);
+  const restored = event(b, 'game:state', state => state.id === gameId);
+  await emit(b, 'game:join', { gameId });
+  assert.equal((await restored).chat[0].text, '&lt;b&gt;****&lt;/b&gt;');
+  const over = event(a, 'game:over');
+  assert.ok((await emit(b, 'game:resign', { gameId })).success);
+  assert.equal((await over).reason, 'RESIGN');
+  const rating = (await request('/users/alice')).body.data.ratings.blitz;
+  assert.equal(rating, 1216);
+  const pgn = await request(`/games/${gameId}/pgn`);
+  assert.match(pgn.body, /1\. e4/);
+
+  const report = await request('/reports', {
+    method: 'POST', token: alice.accessToken, body: { gameId, reportedId: bob.user.id, reason: 'Suspected cheating' },
+  });
+  assert.equal(report.status, 201);
+  const reportId = report.body.data.id;
+  assert.equal((await request(`/admin/reports/${reportId}`, {
+    method: 'PATCH', token: admin.accessToken, body: { status: 'UPHELD' },
+  })).status, 200);
+  const voidResult = await request(`/admin/games/${gameId}/void`, { method: 'PATCH', token: admin.accessToken });
+  assert.equal(voidResult.body.data.status, 'VOIDED');
+  assert.equal((await request('/users/alice')).body.data.ratings.blitz, 1200);
+  assert.equal((await request('/users/alice')).body.data.ratingHistory.blitz.length, 0);
+
+  const challenge = await request('/challenges', {
+    method: 'POST', token: alice.accessToken, body: { timeControl: '1+0', colour: 'w', rated: false, to: 'bob' },
+  });
+  const challengePath = `/challenges/${challenge.body.data.token}/accept`;
+  const accepted = await request(challengePath, { method: 'POST', token: bob.accessToken });
+  const challengeId = accepted.body.data.gameId;
+  assert.equal(accepted.body.data.colour, 'b');
+  assert.equal((await request(challengePath, { method: 'POST', token: bob.accessToken })).body.data.gameId, challengeId);
+  await emit(a, 'game:join', { gameId: challengeId });
+  await emit(b, 'game:join', { gameId: challengeId });
+  await emit(a, 'game:move', { gameId: challengeId, uci: 'd2d4', moveNo: 1 });
+  const timeout = event(a, 'game:over', value => value.gameId === challengeId);
+  await Game.updateOne({ _id: challengeId }, {
+    $set: { 'clocks.bMs': 1, 'clocks.lastMoveAt': new Date(Date.now() - 2000), deadlineAt: new Date(Date.now() - 1000) },
+  });
+  assert.equal((await timeout).reason, 'TIMEOUT');
+
+  assert.ok((await emit(a, 'game:rematch', { gameId: challengeId })).success);
+  const rematched = event(a, 'match:found', value => value.rematchOf === challengeId);
+  assert.ok((await emit(b, 'game:rematch', { gameId: challengeId })).success);
+  const { gameId: rematchId } = await rematched;
+  await emit(a, 'game:join', { gameId: rematchId });
+  await emit(b, 'game:join', { gameId: rematchId });
+  const draw = event(a, 'game:over', value => value.gameId === rematchId);
+  assert.ok((await emit(a, 'game:draw-offer', { gameId: rematchId })).success);
+  assert.ok((await emit(b, 'game:draw-accept', { gameId: rematchId })).success);
+  assert.equal((await draw).reason, 'AGREEMENT');
+  const casualStats = (await request('/users/alice')).body.data;
+  assert.deepEqual(casualStats.stats.bullet, { wins: 1, losses: 0, draws: 1 });
+  assert.equal(casualStats.ratings.bullet, 1200);
+
+  const token = alice.accessToken;
+  const ai = await request('/games/ai', { method: 'POST', token, body: { level: 3, colour: 'w', timeControl: '5+0' } });
+  assert.equal(ai.status, 201);
+  const aiId = ai.body.data.id;
+  const aiMove = (uci, moveNo) => request(`/games/ai/${aiId}/moves`, { method: 'POST', token, body: { uci, moveNo } });
+  for (const [index, uci] of ['f2f3', 'e7e5', 'g2g4', 'd8h4'].entries()) {
+    const result = await aiMove(uci, index + 1);
+    assert.equal(result.status, 200);
+    if (index === 3) assert.equal(result.body.data.reason, 'CHECKMATE');
+  }
+  const user = (await request('/users/alice')).body.data;
+  assert.equal(user.stats.vsAI.losses, 1);
+  assert.equal(user.ratings.blitz, 1200);
+  const analysisPath = `/games/${aiId}/analysis`;
+  assert.equal((await request(analysisPath, { token })).status, 404);
+  assert.equal((await request(analysisPath, { method: 'POST', token })).status, 202);
+  let review;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    review = (await request(analysisPath, { token })).body.data;
+    if (review.status === 'READY') break;
+    await delay(100);
+  }
+  assert.equal(review.status, 'READY');
+  assert.equal(review.evals.length, 5);
+  const coach = await request('/coach/explain', { method: 'POST', token, body: { gameId: aiId, ply: 1 } });
+  assert.equal(coach.status, 200);
+  assert.equal(coach.body.data.source, 'engine');
+  assert.equal((await request(`/games/${aiId}/summary`, { token })).body.data.moments.length, 3);
+  assert.equal((await request('/puzzles', { token })).status, 200);
+
+  const disconnected = event(b, 'disconnect');
+  const ban = await request(`/admin/users/${bob.user.id}`, {
+    method: 'PATCH', token: admin.accessToken, body: { isBanned: true },
+  });
+  assert.equal(ban.status, 200);
+  await disconnected;
+  assert.equal((await request('/auth/me', { token: bob.accessToken })).status, 403);
+  await request('/auth/logout', { method: 'POST', token });
+  assert.equal((await request('/auth/me', { token })).status, 401);
+});
