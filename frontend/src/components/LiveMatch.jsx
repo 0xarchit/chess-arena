@@ -24,20 +24,27 @@ function showClock(ms) {
   return ms < 10000 ? `${main}.${Math.floor(ms / 100) % 10}` : main
 }
 
-function PlayerClock({ game, colour }) {
+function PlayerClock({ game, colour, connected }) {
   const player = colour === 'w' ? game.white : game.black
   const running = game.clockRunning && game.turn === colour
   const now = useTicker(running)
   const left = Math.max(0, (game.clocks?.[colour] ?? 0) - (running ? serverNow(game, now) - game.serverTs : 0))
   return (
-    <div className={styles.player}>
+    <div className={styles.player} data-turn={game.status === 'ACTIVE' && game.turn === colour}>
       <span className={colour === 'w' ? styles.whiteDot : styles.blackDot} aria-hidden="true" />
-      <span className={styles.name}>
-        <Link to={`/u/${player.username}`}>{player.username}</Link>
-        {player.rating != null && <small>{player.rating}</small>}
-      </span>
+      <div className={styles.identity}>
+        <div className={styles.name}>
+          <Link to={`/u/${encodeURIComponent(player.username)}`}>{player.username}</Link>
+          {player.rating != null && <small>{player.rating}</small>}
+        </div>
+        <div className={styles.playerNote}>
+          {colour === 'w' ? 'White' : 'Black'}
+          {colour === game.colour && ' · You'}
+          {connected === false && ' · Offline'}
+        </div>
+      </div>
       <span className={[styles.clock, running && styles.active, left < 10000 && styles.low].filter(Boolean).join(' ')}
-        aria-label={`${colour === 'w' ? 'White' : 'Black'} clock`}>{showClock(left)}</span>
+        role="timer" aria-label={`${colour === 'w' ? 'White' : 'Black'} clock`}>{showClock(left)}</span>
     </div>
   )
 }
@@ -48,38 +55,17 @@ export function Countdown({ date, game, children }) {
   return children(Math.max(0, Math.ceil((until - serverNow(game, now)) / 1000)))
 }
 
-export function lastSquares(game) {
-  const uci = game.moves?.at(-1)?.uci
-  return uci ? { from: uci.slice(0, 2), to: uci.slice(2, 4) } : null
-}
-
-export function BoardTable({ game, canMove = false, pending, move, flipped = false }) {
+export function BoardTable({ game, position, settings, canMove = false, pending, move, flipped = false }) {
   const bottom = flipped ? 'b' : 'w'
+  const top = bottom === 'w' ? 'b' : 'w'
+  const presence = (side) => game.colour && side !== game.colour ? game.opponentConnected : undefined
   return (
-    <section className={styles.table} aria-label="Board and clocks">
-      <PlayerClock game={game} colour={bottom === 'w' ? 'b' : 'w'} />
-      <ChessBoard fen={game.fen} orientation={flipped ? 'black' : 'white'} lastMove={lastSquares(game)}
-        onMove={(uci, san, promotion) => move?.(uci, promotion)} readOnly={!canMove} pendingMove={pending} />
-      <PlayerClock game={game} colour={bottom} />
+    <section className={styles.table} aria-label={position.viewingHistory ? 'Position replay and live clocks' : 'Board and clocks'}>
+      <PlayerClock game={game} colour={top} connected={presence(top)} />
+      <ChessBoard {...settings} fen={position.fen} orientation={flipped ? 'black' : 'white'} lastMove={position.lastMove}
+        onMove={(uci, _san, promotion) => move(uci, promotion)} readOnly={!canMove} pendingMove={pending} />
+      <PlayerClock game={game} colour={bottom} connected={presence(bottom)} />
     </section>
-  )
-}
-
-export function MoveSheet({ moves = [] }) {
-  if (!moves.length) return <p className={styles.hint}>White to open.</p>
-  return (
-    <div className={styles.moveSheet} tabIndex={0} aria-label="Move history">
-      <table className="data">
-        <thead><tr><th scope="col">Move</th><th scope="col">White</th><th scope="col">Black</th></tr></thead>
-        <tbody>
-          {Array.from({ length: Math.ceil(moves.length / 2) }, (_, row) => (
-            <tr key={row}>
-              <th scope="row">{row + 1}</th><td>{moves[row * 2].san}</td><td>{moves[row * 2 + 1]?.san ?? '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   )
 }
 

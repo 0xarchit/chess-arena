@@ -10,6 +10,7 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
   const [room, setRoom] = useState(empty)
   const socketRef = useRef(null)
   const stateRef = useRef(null)
+  const savedContext = useRef(null)
   const busy = useRef(false)
   const [attempt, setAttempt] = useState(0)
 
@@ -17,8 +18,11 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
     let alive = true
     let joining = false
     let joinEpoch = 0
-    stateRef.current = null
-    setRoom(empty)
+    const previous = savedContext.current
+    const sameContext = previous?.gameId === gameId && previous.token === token && previous.spectator === spectator
+    if (!sameContext) stateRef.current = null
+    savedContext.current = { gameId, token, spectator }
+    setRoom({ ...empty, state: stateRef.current })
     const socket = createSocket(spectator ? undefined : token)
     socketRef.current = socket
     const update = (patch) => {
@@ -65,7 +69,7 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
       const latest = stateRef.current
       if (latest && (latest.moveNo > value.moveNo ||
         (finished.has(latest.status) && !finished.has(value.status)))) return
-      receive({ ...latest, ...value, receivedAt: Date.now() })
+      receive({ ...latest, ...value, drawOffer: value.drawOffer ?? null, receivedAt: Date.now() })
       update({ connection: 'connected', error: '' })
     })
 
