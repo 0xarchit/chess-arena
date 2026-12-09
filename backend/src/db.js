@@ -72,6 +72,7 @@ const challenge = new Schema({
   timeControl: String, rated: Boolean, colour: String,
   expiresAt: { type: Date, expires: 0 }, gameId: String,
 }, timestamps);
+challenge.index({ to: 1, createdAt: -1 });
 const friendship = new Schema({
   first: indexedId, second: indexedId, requestedBy: String,
   status: { type: String, enum: ['PENDING', 'ACCEPTED'], default: 'PENDING' },

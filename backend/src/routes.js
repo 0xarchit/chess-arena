@@ -101,6 +101,10 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
 
   routes.post('/challenges', auth.player, async (req, res) =>
     ok(res, await challenges.create(req.auth.user.id, challengeInput.parse(req.body)), 201));
+  routes.get('/challenges', auth.player, async (req, res) => {
+    const query = pageInput.extend({ direction: z.enum(['INCOMING', 'OUTGOING']).default('INCOMING') }).parse(req.query);
+    ok(res, await challenges.list(req.auth.user.id, query));
+  });
   routes.get('/challenges/:token', async (req, res) =>
     ok(res, await challenges.inspect(invitationToken.parse(req.params.token))));
   routes.post('/challenges/:token/accept', auth.player, async (req, res) =>

@@ -28,6 +28,7 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Public | `GET /games/:id`, `GET /games/:id/pgn` | Public game snapshot and PGN export. Participant chat is delivered via Socket.IO. |
 | Public | `GET /users/:username`, `GET /users/:username/games`, `GET /leaderboard` | Ratings, stats, rating history, recent games, and category rankings. |
 | Player | `POST /challenges` | Create a link with time control, rated flag, colour, and optional recipient username in `to`. |
+| Player | `GET /challenges` | List your pending challenges. Use `direction=INCOMING` (default) or `OUTGOING`. |
 | Public / player | `GET /challenges/:token`, `POST /challenges/:token/accept` | Inspect a link or accept it as a player. Acceptance is idempotent for the accepting player. |
 | Player | `POST /games/ai` | Create an unrated game with `{ level, colour, timeControl }`. Levels accept 1 through 8. |
 | Owner | `POST /games/ai/:id/moves`, `POST /games/ai/:id/resign`, `POST /games/ai/:id/abort` | Persist individual legal plies from the player and the AI, or end the game. |

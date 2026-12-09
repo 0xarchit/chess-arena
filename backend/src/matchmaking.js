@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import { Challenge, User } from './db.js';
-import { ArenaError, notFound } from './http.js';
+import { ArenaError, notFound, paginate } from './http.js';
 import { conflict } from './games.js';
 
 export const ratingBand = waitedMs => 100 + 50 * Math.floor(Math.max(0, waitedMs) / 10000);
@@ -99,6 +99,21 @@ export function createChallenges(games, notify) {
     return { token, timeControl, rated, colour, expiresAt, gameId, invitePath: `/challenge/${token}` };
   }
 
+  async function list(userId, query) {
+    const field = query.direction === 'INCOMING' ? 'to' : 'from';
+    const filter = { [field]: userId, gameId: null, expiresAt: { $gt: new Date() } };
+    const order = query.sort === 'createdAt' ? 1 : -1;
+    const page = await paginate(Challenge, filter, query, { createdAt: order, _id: order });
+    const ids = [...new Set(page.items.flatMap(challenge => [challenge.from, challenge.to]).filter(Boolean))];
+    const players = await User.find({ _id: { $in: ids } }).select('username').lean();
+    const names = new Map(players.map(player => [String(player._id), player.username]));
+    const player = id => id ? { id, username: names.get(id) ?? null } : null;
+    return {
+      ...page,
+      items: page.items.map(invitation => ({ ...view(invitation), from: player(invitation.from), to: player(invitation.to) })),
+    };
+  }
+
   async function usable(token, session) {
     const challenge = await Challenge.findOne({ token }).session(session ?? null);
     if (!challenge) throw notFound('Challenge not found.');
@@ -129,5 +144,5 @@ export function createChallenges(games, notify) {
     return { gameId: game.id, colour: game.white === recipient ? 'w' : 'b' };
   }
 
-  return { create, accept, inspect: async token => view(await usable(token)) };
+  return { create, list, accept, inspect: async token => view(await usable(token)) };
 }
