@@ -1,5 +1,6 @@
 import { NavLink, Outlet, Link } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
+import Footer from './Footer.jsx'
 
 export default function Layout() {
   const { user, logout } = useSession()
@@ -47,6 +48,7 @@ export default function Layout() {
           <Outlet />
         </div>
       </main>
+      <Footer />
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { leaderboardApi } from '../api/endpoints.js'
 import { FetchState, EmptyState } from '../components/States.jsx'
+import { SkeletonTable } from '../components/Skeleton.jsx'
 
 const CATEGORIES = ['bullet', 'blitz', 'rapid']
 
@@ -51,6 +52,7 @@ export default function Leaderboard() {
           loading={loading}
           error={error}
           onRetry={load}
+          skeleton={<SkeletonTable rows={8} cols={4} />}
           empty={data && data.items.length === 0 ? <EmptyState title="No players ranked yet" /> : null}
         >
           {data && (

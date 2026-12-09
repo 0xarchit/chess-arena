@@ -3,6 +3,9 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { gamesApi } from '../api/endpoints.js'
 import { ErrorState } from '../components/States.jsx'
+import LiveGames from '../components/LiveGames.jsx'
+import ChallengeCard from '../components/ChallengeCard.jsx'
+import { SkeletonTable } from '../components/Skeleton.jsx'
 
 const TIME_CONTROLS = [
   { id: '1+0', base: 1, inc: 0, label: 'Bullet' },
@@ -24,9 +27,22 @@ export default function Lobby() {
   const [searching, setSearching] = useState(null) // timeControl id
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
+  const [live, setLive] = useState(null) // { items, onlineCount }
   const cancelRef = useRef(false)
 
   useEffect(() => () => (cancelRef.current = true), [])
+
+  // P1: live-games list + online count (GET /games/live), refreshed on mount.
+  useEffect(() => {
+    let cancelled = false
+    gamesApi
+      .live()
+      .then((data) => !cancelled && setLive(data))
+      .catch(() => !cancelled && setLive({ items: [], onlineCount: null }))
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   async function startSearch(tc) {
     setError('')
@@ -146,8 +162,24 @@ export default function Lobby() {
             </div>
           </div>
 
-          {/* P1 (live-games list + online count) renders here once the
-              server exposes them via GET /games/live. */}
+          {/* P1: live games with watch links + online count */}
+          <div className="card" style={{ marginTop: '1.1rem' }}>
+            <div className="live-head">
+              <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Live now</h2>
+              {live === null && <span className="live-loading">loading…</span>}
+            </div>
+            <div style={{ marginTop: '0.75rem' }}>
+              {live === null ? (
+                <SkeletonTable rows={2} cols={3} />
+              ) : (
+                <LiveGames live={live.items} onlineCount={live.onlineCount} />
+              )}
+            </div>
+          </div>
+
+          <div className="lobby-grid" style={{ marginTop: '1.1rem' }}>
+            <ChallengeCard />
+          </div>
         </>
       )}
     </div>

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { usersApi, gamesApi } from '../api/endpoints.js'
-import { FetchState, EmptyState } from '../components/States.jsx'
+import { EmptyState, ErrorState } from '../components/States.jsx'
+import { SkeletonTable } from '../components/Skeleton.jsx'
+import { useToast } from '../components/Toast.jsx'
 
 const CATEGORIES = [
   { id: 'bullet', label: 'Bullet', tc: '1+0' },
@@ -43,6 +45,7 @@ function RatingChart({ points, label }) {
 
 export default function Profile() {
   const { username } = useParams()
+  const toast = useToast()
   const [profile, setProfile] = useState(null)
   const [games, setGames] = useState([])
   const [loading, setLoading] = useState(true)
@@ -83,17 +86,22 @@ export default function Profile() {
       a.download = filename
       a.click()
       URL.revokeObjectURL(url)
+      toast.success(`Downloaded ${filename}.`)
     } catch (err) {
-      alert(err.message || 'PGN download failed.')
+      toast.error(err.message || 'PGN download failed.')
     }
   }
 
   if (loading || error || !profile) {
-    return (
-      <FetchState loading={loading} error={error} onRetry={load}>
-        <div />
-      </FetchState>
-    )
+    if (loading) return <SkeletonTable rows={6} cols={7} />
+    if (error) {
+      return (
+        <div className="page-center">
+          <ErrorState title="Profile unavailable" message={error} onRetry={load} />
+        </div>
+      )
+    }
+    return null
   }
 
   const stats = profile.stats
