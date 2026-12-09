@@ -48,6 +48,10 @@ const game = new Schema({
   rematch: { type: [String], default: [] },
   rematchGameId: String,
   chatDisabled: { type: Boolean, default: false },
+  chatMutedBy: {
+    w: { type: Boolean, default: false },
+    b: { type: Boolean, default: false },
+  },
   result: String, endReason: String, endedAt: Date,
   ratingBefore: { w: Number, b: Number },
   ratingDelta: { w: Number, b: Number },

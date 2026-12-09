@@ -276,13 +276,17 @@ export function gameView(game, players, viewerId, now = Date.now()) {
   };
 }
 
+export function chatHistory(gameId) {
+  return Chat.find({ gameId }).sort({ _id: 1 }).select('-gameId').lean();
+}
+
 export async function snapshot(game, userId) {
   const players = await playerViews([game]);
   const view = gameView(game, players, userId);
   if (view.colour && game.mode !== 'AI') {
     view.opponentDisconnectedAt = game.disconnectedAt?.[opposite(view.colour)] ?? null;
-    const chat = await Chat.find({ gameId: view.id }).sort({ _id: 1 }).select('-gameId').lean();
-    view.chat = chat;
+    view.chatMuted = Boolean(game.chatMutedBy?.[view.colour]);
+    view.chat = view.chatMuted ? [] : await chatHistory(view.id);
   }
   return view;
 }

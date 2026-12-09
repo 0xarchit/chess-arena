@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ArenaError, errorPayload, moveInput, objectId, timeControl } from './http.js';
 import { Chat } from './db.js';
 import { forbidden } from './auth.js';
-import { claimDelayMs, gameView, playerViews, snapshot } from './games.js';
+import { chatHistory, claimDelayMs, gameView, playerViews, snapshot } from './games.js';
 import { controls, opposite, playerAt, sideOf } from './chess.js';
 import { createQueue } from './matchmaking.js';
 
@@ -16,6 +16,7 @@ const gameInput = z.object({ gameId: objectId });
 const queueInput = z.object({ timeControl, rated: z.boolean().default(true) });
 const chatInput = gameInput.extend({ text: z.string().trim().min(1).max(300) });
 const chatToggle = gameInput.extend({ disabled: z.boolean() });
+const chatMute = gameInput.extend({ muted: z.boolean() });
 const profanity = /\b(?:fuck(?:ing|er)?|shit|bitch(?:es)?|asshole(?:s)?)\b/gi;
 const html = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const cleanChat = text => text.replace(profanity, word => '*'.repeat(word.length)).replace(/[&<>"']/g, char => html[char]);
@@ -221,7 +222,8 @@ export function createRealtime(server, config) {
         const message = { userId, username: user.username, text: cleanChat(text), at: new Date() };
         const saved = await Chat.create({ ...message, gameId });
         const payload = { gameId, _id: saved.id, ...message };
-        io.to(participantRoom(gameId)).emit('chat:message', payload);
+        const mutedRooms = ['w', 'b'].filter(side => game.chatMutedBy?.[side]).map(side => userRoom(playerAt(game, side)));
+        io.to(participantRoom(gameId)).except(mutedRooms).emit('chat:message', payload);
         return payload;
       }), { max: 2 });
       handle('chat:toggle', chatToggle, ({ gameId, disabled }) => games.withCurrentGame(gameId, async game => {
@@ -229,6 +231,16 @@ export function createRealtime(server, config) {
         await game.constructor.updateOne({ _id: gameId }, { $set: { chatDisabled: disabled }, $inc: { __v: 1 } });
         io.to(participantRoom(gameId)).emit('chat:toggle', { gameId, disabled });
         return { disabled };
+      }), { max: 2 });
+      handle('chat:mute', chatMute, ({ gameId, muted }) => games.withCurrentGame(gameId, async game => {
+        const side = games.requireMember(game, userId);
+        const state = muted ? { muted } : { muted, chat: await chatHistory(game.id) };
+        if (Boolean(game.chatMutedBy?.[side]) !== muted) {
+          game.set(`chatMutedBy.${side}`, muted);
+          await game.save();
+          notifyUser(userId, 'chat:mute', { gameId, ...state });
+        }
+        return state;
       }), { max: 2 });
 
       socket.on('disconnect', () => {
