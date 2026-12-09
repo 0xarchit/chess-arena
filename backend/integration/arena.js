@@ -190,6 +190,21 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const challenge = await request('/challenges', {
     method: 'POST', token: alice.accessToken, body: { timeControl: '1+0', colour: 'w', rated: false, to: 'bob' },
   });
+  for (const [decision, expected, actor, observer] of [
+    ['cancel', 'CANCELLED', alice, b],
+    ['decline', 'DECLINED', bob, a],
+  ]) {
+    const invitation = await request('/challenges', {
+      method: 'POST', token: alice.accessToken, body: { timeControl: '3+2', colour: 'random', to: 'bob' },
+    });
+    const closedToken = invitation.body.data.token;
+    const path = `/challenges/${closedToken}`;
+    const closed = event(observer, 'challenge:closed', state => state.token === closedToken);
+    const result = await request(`${path}/${decision}`, { method: 'POST', token: actor.accessToken });
+    assert.deepEqual(result.body.data, { token: closedToken, status: expected });
+    assert.deepEqual(await closed, result.body.data);
+    assert.equal((await request(`${path}/accept`, { method: 'POST', token: bob.accessToken })).status, 410);
+  }
   const inbox = await request('/challenges', { token: bob.accessToken });
   assert.deepEqual(inbox.body.data.items.map(({ token, from }) => [token, from.username]), [
     [challenge.body.data.token, 'alice'],

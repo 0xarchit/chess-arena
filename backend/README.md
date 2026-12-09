@@ -31,6 +31,7 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Player | `POST /challenges` | Create a link with time control, rated flag, colour, and optional recipient username in `to`. |
 | Player | `GET /challenges` | List your pending challenges. Use `direction=INCOMING` (default) or `OUTGOING`. |
 | Public / player | `GET /challenges/:token`, `POST /challenges/:token/accept` | Inspect a link or accept it as a player. Acceptance is idempotent for the accepting player. |
+| Player | `POST /challenges/:token/cancel`, `POST /challenges/:token/decline` | Withdraw a link you sent or decline a direct invitation addressed to you. |
 | Player | `POST /games/ai` | Create an unrated game with `{ level, colour, timeControl }`. Levels accept 1 through 8. |
 | Owner | `POST /games/ai/:id/moves`, `POST /games/ai/:id/resign`, `POST /games/ai/:id/abort` | Persist individual legal plies from the player and the AI, or end the game. |
 | Signed in | `GET /games/:id/analysis`, `POST /games/:id/analysis` | Read or enqueue server analysis. |
@@ -74,6 +75,7 @@ Connect to the API origin with `auth: { token: accessToken }`. Anonymous connect
 | Both | `chat:toggle` | `{ gameId, disabled }`. |
 | Both | `chat:mute` | `{ gameId, muted }`. Mute chat on your own tabs. Your snapshots contain `chatMuted` and omit chat messages while muted. Unmuting restores the chat history. |
 | Server → client | `challenge:received`, `challenge:accepted` | Invitation or `{ gameId, colour }`. |
+| Server → client | `challenge:closed` | `{ token, status }` with `CANCELLED` or `DECLINED`. |
 
 Clock values are milliseconds at the given server timestamp. Animate only the side to move, and only when `clockRunning` is true. A human game's first move starts the clocks. MongoDB stores deadlines and the ticker applies timeouts without client messages. Ratings use a flat K of 32 by default. Rated game completion and voiding use MongoDB transactions. Matchmaking queues, presence notifications, and analysis scheduling assume one long-running backend instance. For deployment, point MongoDB at a replica set and authorize the frontend origin in `CLIENT_URL`.
 

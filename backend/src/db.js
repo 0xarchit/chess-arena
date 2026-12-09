@@ -73,6 +73,7 @@ const challenge = new Schema({
   from: indexedId, to: String, token: { type: String, unique: true },
   timeControl: String, rated: Boolean, colour: String,
   expiresAt: { type: Date, expires: 0 }, gameId: String,
+  closedReason: { type: String, enum: ['CANCELLED', 'DECLINED'] },
 }, timestamps);
 challenge.index({ to: 1, createdAt: -1 });
 const friendship = new Schema({

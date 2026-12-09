@@ -101,7 +101,7 @@ export function createChallenges(games, notify) {
 
   async function list(userId, query) {
     const field = query.direction === 'INCOMING' ? 'to' : 'from';
-    const filter = { [field]: userId, gameId: null, expiresAt: { $gt: new Date() } };
+    const filter = { [field]: userId, gameId: null, closedReason: null, expiresAt: { $gt: new Date() } };
     const order = query.sort === 'createdAt' ? 1 : -1;
     const page = await paginate(Challenge, filter, query, { createdAt: order, _id: order });
     const ids = [...new Set(page.items.flatMap(challenge => [challenge.from, challenge.to]).filter(Boolean))];
@@ -118,7 +118,29 @@ export function createChallenges(games, notify) {
     const challenge = await Challenge.findOne({ token }).session(session ?? null);
     if (!challenge) throw notFound('Challenge not found.');
     if (+challenge.expiresAt <= Date.now()) throw new ArenaError(410, 'CHALLENGE_EXPIRED', 'This invitation expired.');
+    if (challenge.closedReason) throw new ArenaError(410, 'CHALLENGE_CLOSED', 'This invitation has been closed.');
     return challenge;
+  }
+
+  async function close(token, userId, decision) {
+    const cancelling = decision === 'cancel';
+    const access = { token, [cancelling ? 'from' : 'to']: userId };
+    const closedReason = cancelling ? 'CANCELLED' : 'DECLINED';
+    const invitation = await Challenge.findOneAndUpdate(
+      { ...access, gameId: null, closedReason: null, expiresAt: { $gt: new Date() } },
+      { $set: { closedReason } }, { returnDocument: 'after' },
+    );
+    if (!invitation) {
+      const existing = await Challenge.findOne(access).select('gameId closedReason');
+      if (!existing) throw notFound('Challenge not found.');
+      if (existing.closedReason === closedReason) return { token, status: closedReason };
+      throw conflict('This invitation is no longer pending.');
+    }
+
+    const state = { token, status: closedReason };
+    notify(invitation.from, 'challenge:closed', state);
+    if (invitation.to) notify(invitation.to, 'challenge:closed', state);
+    return state;
   }
 
   async function accept(token, recipient) {
@@ -144,5 +166,5 @@ export function createChallenges(games, notify) {
     return { gameId: game.id, colour: game.white === recipient ? 'w' : 'b' };
   }
 
-  return { create, list, accept, inspect: async token => view(await usable(token)) };
+  return { create, list, accept, close, inspect: async token => view(await usable(token)) };
 }

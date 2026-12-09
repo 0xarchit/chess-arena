@@ -109,6 +109,11 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     ok(res, await challenges.inspect(invitationToken.parse(req.params.token))));
   routes.post('/challenges/:token/accept', auth.player, async (req, res) =>
     ok(res, await challenges.accept(invitationToken.parse(req.params.token), req.auth.user.id)));
+  routes.post('/challenges/:token/:decision', auth.player, async (req, res) => {
+    const token = invitationToken.parse(req.params.token);
+    const decision = z.enum(['cancel', 'decline']).parse(req.params.decision);
+    ok(res, await challenges.close(token, req.auth.user.id, decision));
+  });
 
   routes.get('/users/:username', async (req, res) => {
     const user = await findUser(req.params.username);
