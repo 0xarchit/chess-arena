@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { usernameInput } from './auth.js';
 import { Friendship, User } from './db.js';
 import { conflict } from './games.js';
-import { notFound, ok, pageInput, paginate } from './http.js';
+import { notFound, objectId, ok, pageInput, paginate } from './http.js';
 
 const requestInput = z.object({ username: usernameInput });
 const listInput = pageInput.extend({
@@ -59,6 +59,18 @@ export function friendRoutes(auth) {
     const players = await User.find({ _id: { $in: otherIds } }).select('username').lean();
     const byId = new Map(players.map(player => [String(player._id), player]));
     ok(res, { ...page, items: page.items.map((friendship, index) => friendView(friendship, userId, byId.get(otherIds[index]))) });
+  });
+
+  routes.patch('/requests/:id/accept', async (req, res) => {
+    const userId = req.auth.user.id;
+    const id = objectId.parse(req.params.id);
+    const recipient = { _id: id, ...membership(userId), requestedBy: { $ne: userId } };
+    const friendship = await Friendship.findOneAndUpdate(
+      { ...recipient, status: 'PENDING' }, { $set: { status: 'ACCEPTED' } }, { returnDocument: 'after' },
+    ) ?? await Friendship.findOne({ ...recipient, status: 'ACCEPTED' });
+    if (!friendship) throw notFound('Friend request not found.');
+    const requester = await User.findById(friendship.requestedBy).select('username');
+    ok(res, friendView(friendship, userId, requester));
   });
   return routes;
 }
