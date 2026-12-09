@@ -2,11 +2,15 @@
 
 Chess Arena supports rated multiplayer, casual challenges, unrated matches against Stockfish, and post-game analysis. The problem statement describes the exam requirements. [PS 02](ps.md)
 
+## Demo
+
+[Watch the Chess Arena demo on YouTube](https://bit.ly/chess-arena-yt-video)
+
 ## Team
 
 | GitHub | Area |
 | --- | --- |
-| [0xarchit](https://github.com/0xarchit) | Browser Stockfish, backend and final integration |
+| [0xarchit](https://github.com/0xarchit) | Browser Stockfish, backend, final integration, CI, containerisation, and deployment |
 | [sanatanisher01](https://github.com/sanatanisher01) | Backend, live previews and frontend redesign |
 | [AnshiniChaturvedi](https://github.com/AnshiniChaturvedi) | Lobby and account screens |
 | [arushsaxena2415800017](https://github.com/arushsaxena2415800017) | Live game room and spectating |
