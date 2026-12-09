@@ -72,5 +72,16 @@ export function friendRoutes(auth) {
     const requester = await User.findById(friendship.requestedBy).select('username');
     ok(res, friendView(friendship, userId, requester));
   });
+
+  routes.delete('/:id', async (req, res) => {
+    const id = objectId.parse(req.params.id);
+    const { deletedCount } = await Friendship.deleteOne({
+      _id: id,
+      ...membership(req.auth.user.id),
+      status: 'ACCEPTED',
+    });
+    if (!deletedCount) throw notFound('Friendship not found.');
+    ok(res, { id });
+  });
   return routes;
 }

@@ -74,6 +74,7 @@ export const friendsApi = {
   list: (status, page, opts) => get(`/friends?status=${status}&page=${page}&limit=8`, opts),
   send: (username) => post('/friends/requests', { username }),
   accept: (id) => request('PATCH', `/friends/requests/${encodeURIComponent(id)}/accept`),
+  remove: (id) => request('DELETE', `/friends/${encodeURIComponent(id)}`),
 }
 
 export const leaderboardApi = {

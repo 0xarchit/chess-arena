@@ -86,8 +86,24 @@ export default function LobbySocial({ challengeRevision }) {
   }
 
   function friendAction(row) {
-    if (view === 'friends' && row.player.username) {
-      return <button className="btn ghost" type="button" disabled={pending} onClick={() => setOpponent(row.player)}>Challenge</button>
+    if (view === 'friends') {
+      const name = row.player.username
+      function removeFriend() {
+        if (!window.confirm(name ? `Remove ${name} from your friends?` : 'Remove this friend?')) return
+        void act(async () => {
+          await friendsApi.remove(row.id)
+          setOpponent(current => current?.id === row.player.id ? null : current)
+          toast.success('Friend removed.')
+          if (page > 1 && data.items.length === 1) setPage(page - 1)
+          else refresh()
+        })
+      }
+      return (
+        <div className="arena-social-actions">
+          {name && <button className="btn ghost" type="button" disabled={pending} onClick={() => setOpponent(row.player)}>Challenge</button>}
+          <button className="btn ghost" type="button" disabled={pending} onClick={removeFriend}>Remove friend</button>
+        </div>
+      )
     }
     if (view === 'received') {
       return <button className="btn" type="button" disabled={pending} onClick={() => void act(async () => {
