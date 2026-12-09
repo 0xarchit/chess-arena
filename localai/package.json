@@ -1,0 +1,16 @@
+{
+  "name": "online-chess-arena-localai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/engine.js",
+  "scripts": {
+    "assets": "node scripts/prepare-engine.mjs"
+  },
+  "dependencies": {
+    "chess.js": "1.4.0"
+  },
+  "devDependencies": {
+    "stockfish": "19.0.1"
+  }
+}
