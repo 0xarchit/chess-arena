@@ -95,6 +95,9 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await request('/games/active')).status, 401);
   const active = await request('/games/active?mode=MATCHMAKING', { token: alice.accessToken });
   assert.deepEqual(active.body.data.items.map(({ id, colour }) => ({ id, colour })), [{ id: gameId, colour: match.colour }]);
+  const matchingLive = await request('/games/live?search=BOB&sort=createdAt');
+  assert.deepEqual(matchingLive.body.data.items.map(({ id }) => id), [gameId]);
+  assert.equal((await request('/games/live?search=missing')).body.data.total, 0);
   assert.ok((await emit(spectator, 'watch:join', { gameId })).success);
   assert.equal((await emit(spectator, 'game:move', { gameId, uci: 'e2e4', moveNo: 1 })).error.code, 'UNAUTHENTICATED');
   const white = match.colour === 'w' ? a : b;

@@ -20,6 +20,17 @@ async function findUser(username) {
   return user;
 }
 
+async function matchingPlayerIds(search) {
+  const players = await User.find({ usernameKey: { $regex: escapeRegex(search.toLowerCase()) }, role: 'PLAYER' })
+    .select('_id').lean();
+  return players.map(player => String(player._id));
+}
+
+function gameOrder(sort) {
+  const direction = sort === 'createdAt' ? 1 : -1;
+  return { createdAt: direction, _id: direction };
+}
+
 function summary(game, players, viewerId) {
   const view = gameView(game, players, viewerId);
   const { id, white, black, mode, status, rated, timeControl, result, reason, createdAt, endedAt, ratingDelta } = view;
@@ -37,7 +48,13 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
   routes.get('/platform', (req, res) => ok(res, { onlinePlayers: realtime.online() }));
 
   routes.get('/games/live', async (req, res) => {
-    const page = await paginate(Game, { mode: { $ne: 'AI' }, status: { $in: live } }, pageInput.parse(req.query));
+    const query = pageInput.parse(req.query);
+    const filter = { mode: { $ne: 'AI' }, status: { $in: live }, deadlineAt: { $gt: new Date() } };
+    if (query.search) {
+      const ids = await matchingPlayerIds(query.search);
+      filter.$or = [{ white: { $in: ids } }, { black: { $in: ids } }];
+    }
+    const page = await paginate(Game, filter, query, gameOrder(query.sort));
     const players = await playerViews(page.items);
     ok(res, { ...page, items: page.items.map(game => summary(game, players)) });
   });
@@ -48,8 +65,7 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     }).parse(req.query);
     const filter = { $or: [{ white: userId }, { black: userId }], status: { $in: live }, deadlineAt: { $gt: new Date() } };
     if (query.mode) filter.mode = query.mode;
-    const order = query.sort === 'createdAt' ? 1 : -1;
-    const page = await paginate(Game, filter, query, { createdAt: order, _id: order });
+    const page = await paginate(Game, filter, query, gameOrder(query.sort));
     const players = await playerViews(page.items);
     ok(res, { ...page, items: page.items.map(game => summary(game, players, userId)) });
   });
