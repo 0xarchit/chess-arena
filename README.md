@@ -90,12 +90,12 @@ The seed command creates the following local evaluation accounts and completed g
 
 The Docker image serves the frontend, Stockfish WASM assets, REST API, and Socket.IO from one Node server. It listens on `PORT` (default `10000` in the image). Use one app instance with an external MongoDB replica set. Set `MONGO_URI` and a strong `JWT_SECRET` at runtime, and set `CLIENT_URL` to the public app origin. Behind a trusted single-hop reverse proxy, set `TRUST_PROXY=1`.
 
-GitHub Actions tests pull requests against a disposable MongoDB replica set and smoke-tests the built image. Successful pushes to `main` publish `ghcr.io/0xarchit/chess-arena:<commit-sha>`.
+GitHub Actions tests pull requests against a disposable MongoDB replica set and smoke-tests the built image. To release, tag a verified commit on `main` with a version such as `v1.0.0` and push the tag. The workflow reruns the checks and publishes `ghcr.io/0xarchit/chess-arena:v1.0.0` if they pass.
 
 On Render, create a Web Service from that image, supply the runtime variables, and set the health check path to `/health`. If the GHCR package is private, add registry credentials to the host. To run the same image locally, supply an env file with the runtime variables and set `CLIENT_URL=http://localhost:10000`.
 
 ```sh
-docker run --rm -p 10000:10000 --env-file ./arena.env ghcr.io/0xarchit/chess-arena:<commit-sha>
+docker run --rm -p 10000:10000 --env-file ./arena.env ghcr.io/0xarchit/chess-arena:<version-tag>
 ```
 
 With an OpenAI-compatible provider configured through `AI_API_KEY`, `AI_API_URL` and `AI_MODEL`, the coach can explain the move using supplied engine lines. Stockfish explanations remain available when the provider is unavailable. [Backend configuration](backend/.env.example)
