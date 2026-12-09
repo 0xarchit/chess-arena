@@ -15,7 +15,7 @@ Run `npm test` for chess, clock, rating, and Stockfish tests. Set `TEST_MONGO_UR
 
 ## REST API
 
-Import [the Postman collection](Chess-Arena.postman_collection.json) for examples. Paths below use `/api/v1`. Send `Authorization: Bearer <accessToken>` where required. Responses use `{ success: true, data }` or `{ success: false, error: { code, message, details? } }`. PGN is returned as a downloadable file. Lists use `page` and `limit`. The leaderboard also supports `category` and `search`, and game history supports `category`, `mode`, and `sort`.
+Import [the Postman collection](Chess-Arena.postman_collection.json) for examples. Paths below use `/api/v1`. Send `Authorization: Bearer <accessToken>` where required. Responses use `{ success: true, data }` or `{ success: false, error: { code, message, details? } }`. PGN is returned as a downloadable file. Lists use `page` and `limit`. The leaderboard also supports `category` and `search`. Game history supports `category`, `mode`, `sort`, and `search` by opponent name.
 
 | Access | Method and path | Purpose |
 | --- | --- | --- |

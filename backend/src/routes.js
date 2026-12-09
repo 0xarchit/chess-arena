@@ -119,11 +119,20 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     const query = pageInput.extend({
       category: category.optional(), mode: z.enum(['MATCHMAKING', 'CHALLENGE', 'AI']).optional(),
     }).parse(req.query);
-    const filter = { $or: [{ white: user.id }, { black: user.id }], status: { $in: completed } };
+    const participant = [{ white: user.id }, { black: user.id }];
+    let sides = participant;
+    if (query.search) {
+      const opponents = await matchingPlayerIds(query.search);
+      if ('stockfish'.includes(query.search.toLowerCase())) opponents.push('AI');
+      sides = [
+        { white: user.id, black: { $in: opponents } },
+        { black: user.id, white: { $in: opponents } },
+      ];
+    }
+    const filter = { $or: sides, status: { $in: completed } };
     if (query.category) filter['timeControl.category'] = query.category;
     if (query.mode) filter.mode = query.mode;
-    const order = query.sort === 'createdAt' ? 1 : -1;
-    const page = await paginate(Game, filter, query, { createdAt: order, _id: order });
+    const page = await paginate(Game, filter, query, gameOrder(query.sort));
     const players = await playerViews(page.items);
     ok(res, { ...page, items: page.items.map(game => summary(game, players)) });
   });

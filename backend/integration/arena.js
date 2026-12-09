@@ -188,6 +188,10 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const user = (await request('/users/alice')).body.data;
   assert.equal(user.stats.vsAI.losses, 1);
   assert.equal(user.ratings.blitz, 1200);
+  const aiHistory = await request('/users/alice/games?search=STOCKFISH');
+  assert.deepEqual(aiHistory.body.data.items.map(({ id }) => id), [aiId]);
+  assert.equal((await request('/users/alice/games?search=alice')).body.data.total, 0);
+  assert.equal((await request('/users/alice/games?search=Bob&mode=CHALLENGE')).body.data.total, 2);
   const analysisPath = `/games/${aiId}/analysis`;
   assert.equal((await request(analysisPath, { token })).status, 404);
   assert.equal((await request(analysisPath, { method: 'POST', token })).status, 202);
