@@ -20,10 +20,15 @@ async function findUser(username) {
   return user;
 }
 
-function summary(game, players) {
-  const view = gameView(game, players);
+function summary(game, players, viewerId) {
+  const view = gameView(game, players, viewerId);
   const { id, white, black, mode, status, rated, timeControl, result, reason, createdAt, endedAt, ratingDelta } = view;
-  return { id, white, black, mode, status, rated, timeControl, result, reason, createdAt, endedAt, ratingDelta };
+  const listing = { id, white, black, mode, status, rated, timeControl, result, reason, createdAt, endedAt, ratingDelta };
+  if (viewerId) {
+    const { colour, moveNo, deadlineAt, aiLevel } = view;
+    Object.assign(listing, { colour, moveNo, deadlineAt, aiLevel });
+  }
+  return listing;
 }
 
 export function arenaRoutes({ auth, games, analysis, challenges, realtime, config }) {
@@ -35,6 +40,18 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     const page = await paginate(Game, { mode: { $ne: 'AI' }, status: { $in: live } }, pageInput.parse(req.query));
     const players = await playerViews(page.items);
     ok(res, { ...page, items: page.items.map(game => summary(game, players)) });
+  });
+  routes.get('/games/active', auth.player, async (req, res) => {
+    const userId = req.auth.user.id;
+    const query = pageInput.extend({
+      mode: z.enum(['MATCHMAKING', 'CHALLENGE', 'AI']).optional(),
+    }).parse(req.query);
+    const filter = { $or: [{ white: userId }, { black: userId }], status: { $in: live }, deadlineAt: { $gt: new Date() } };
+    if (query.mode) filter.mode = query.mode;
+    const order = query.sort === 'createdAt' ? 1 : -1;
+    const page = await paginate(Game, filter, query, { createdAt: order, _id: order });
+    const players = await playerViews(page.items);
+    ok(res, { ...page, items: page.items.map(game => summary(game, players, userId)) });
   });
   routes.post('/games/ai', auth.player, async (req, res) => {
     const input = aiInput.parse(req.body);

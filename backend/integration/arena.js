@@ -92,6 +92,9 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const activated = event(a, 'game:state', state => state.id === gameId && state.status === 'ACTIVE');
   await emit(b, 'game:join', { gameId });
   assert.deepEqual((await activated).chat, []);
+  assert.equal((await request('/games/active')).status, 401);
+  const active = await request('/games/active?mode=MATCHMAKING', { token: alice.accessToken });
+  assert.deepEqual(active.body.data.items.map(({ id, colour }) => ({ id, colour })), [{ id: gameId, colour: match.colour }]);
   assert.ok((await emit(spectator, 'watch:join', { gameId })).success);
   assert.equal((await emit(spectator, 'game:move', { gameId, uci: 'e2e4', moveNo: 1 })).error.code, 'UNAUTHENTICATED');
   const white = match.colour === 'w' ? a : b;
@@ -119,6 +122,7 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const over = event(a, 'game:over');
   assert.ok((await emit(b, 'game:resign', { gameId })).success);
   assert.equal((await over).reason, 'RESIGN');
+  assert.equal((await request('/games/active', { token: alice.accessToken })).body.data.total, 0);
   const rating = (await request('/users/alice')).body.data.ratings.blitz;
   assert.equal(rating, 1216);
   const pgn = await request(`/games/${gameId}/pgn`);
