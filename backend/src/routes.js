@@ -13,6 +13,7 @@ const completed = ['FINISHED', 'VOIDED', 'ABORTED'];
 const invitationToken = z.string().regex(/^[\w-]{32}$/);
 const aiInput = z.object({ level: z.number().int().min(1).max(8), colour, timeControl });
 const challengeInput = z.object({ timeControl, colour, rated: z.boolean().default(false), to: usernameInput.optional() });
+const liveFields = 'white black mode status rated timeControl result endReason ratingDelta createdAt endedAt fen turn clocks moves.uci';
 
 async function findUser(username) {
   const user = await User.findOne({ usernameKey: usernameInput.parse(username).toLowerCase(), role: 'PLAYER', isBanned: false });
@@ -32,9 +33,24 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
   routes.get('/platform', (req, res) => ok(res, { onlinePlayers: realtime.online() }));
 
   routes.get('/games/live', async (req, res) => {
-    const page = await paginate(Game, { mode: { $ne: 'AI' }, status: { $in: live } }, pageInput.parse(req.query));
+    const options = pageInput.parse(req.query);
+    const direction = options.sort === 'createdAt' ? 1 : -1;
+    const page = await paginate(Game, { mode: { $ne: 'AI' }, status: { $in: live } },
+      options, { createdAt: direction, _id: direction }, liveFields);
     const players = await playerViews(page.items);
-    ok(res, { ...page, items: page.items.map(game => summary(game, players)) });
+    const items = page.items.map(game => {
+      const gameSummary = summary(game, players);
+      const lastUci = game.moves.at(-1)?.uci;
+      return {
+        ...gameSummary,
+        fen: game.fen,
+        turn: game.turn,
+        moveNo: game.moves.length,
+        lastMove: lastUci ? { from: lastUci.slice(0, 2), to: lastUci.slice(2, 4) } : null,
+        viewers: realtime.viewers(gameSummary.id),
+      };
+    });
+    ok(res, { ...page, items });
   });
   routes.post('/games/ai', auth.player, async (req, res) => {
     const input = aiInput.parse(req.body);

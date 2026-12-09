@@ -98,7 +98,16 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await emit(other, 'game:move', { gameId, uci: 'e7e5', moveNo: 1 })).error.code, 'NOT_YOUR_TURN');
   assert.equal((await emit(white, 'game:move', { gameId, uci: 'e2e5', moveNo: 1 })).error.code, 'ILLEGAL_MOVE');
   assert.ok((await emit(white, 'game:move', { gameId, uci: 'e2e4', moveNo: 1 })).success);
-  assert.equal((await firstMove).clocks.w, 182000);
+  const confirmedMove = await firstMove;
+  assert.equal(confirmedMove.clocks.w, 182000);
+  const liveGame = (await request('/games/live')).body.data.items.find(item => item.id === gameId);
+  assert.equal(liveGame.fen, confirmedMove.fen);
+  assert.equal(liveGame.turn, 'b');
+  assert.equal(liveGame.moveNo, 1);
+  assert.equal(liveGame.viewers, 1);
+  assert.deepEqual(liveGame.lastMove, { from: 'e2', to: 'e4' });
+  assert.equal(Object.hasOwn(liveGame, 'moves'), false);
+  assert.equal(Object.hasOwn(liveGame, 'chat'), false);
   assert.equal((await emit(other, 'game:move', { gameId, uci: 'e7e5', moveNo: 1 })).error.code, 'STALE_MOVE');
   await emit(a, 'chat:message', { gameId, text: '<b>shit</b>' });
   const offline = event(a, 'opponent:status', data => !data.connected);
