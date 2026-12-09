@@ -1,13 +1,19 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { USE_MOCK } from '../api/client.js'
 import ArenaAuth from '../components/ArenaAuth.jsx'
 
-export default function Login() {
+const demoPlayers = [
+  { name: 'Riya', username: 'riya', email: 'arena_riya@example.test' },
+  { name: 'Kabir', username: 'kabir', email: 'arena_kabir@example.test' },
+]
+
+export default function Login({ admin = false }) {
   const { login } = useSession()
   const navigate = useNavigate()
   const location = useLocation()
+  const passwordField = useRef(null)
 
   const [form, setForm] = useState({ email: '', password: '' })
   const [show, setShow] = useState(false)
@@ -33,8 +39,8 @@ export default function Login() {
     if (!validate()) return
     setPending(true)
     try {
-      await login(form.email.trim(), form.password)
-      navigate(location.state?.from || '/', { replace: true })
+      await login(form.email.trim(), form.password, admin ? 'ADMIN' : 'PLAYER')
+      navigate(admin ? '/admin' : location.state?.from || '/', { replace: true })
     } catch (err) {
       setApiError(err.message || 'Sign-in failed. Please try again.')
     } finally {
@@ -42,8 +48,23 @@ export default function Login() {
     }
   }
 
+  function fillDemo(account) {
+    const mockPlayer = USE_MOCK && !admin
+    setForm({ email: mockPlayer ? account.username : account.email, password: mockPlayer ? 'Demo@1234' : '' })
+    setShow(false)
+    setFieldErrors({})
+    setApiError('')
+    passwordField.current?.focus()
+  }
+
+  const related = admin
+    ? <Link to="/login">Go to player sign-in</Link>
+    : <>New here? <Link to="/signup" state={location.state}>Create an account</Link>{' · '}<Link to="/admin/login">Admin sign-in</Link></>
+
   return (
-    <ArenaAuth title="Sign in" description="Your next match is waiting." related={<>New here? <Link to="/signup" state={location.state}>Create an account</Link></>}>
+    <ArenaAuth title={admin ? 'Admin sign-in' : 'Player sign-in'}
+      description={admin ? 'Sign in to moderate games and manage accounts.' : 'Sign in to play rated matches and track your progress.'}
+      related={related}>
       {apiError && <div className="form-error" role="alert">{apiError}</div>}
       <form className="arena-auth-form" onSubmit={onSubmit} noValidate>
         <div className="field">
@@ -64,6 +85,7 @@ export default function Login() {
           <div className="password-wrap">
             <input
               id="login-password"
+              ref={passwordField}
               type={show ? 'text' : 'password'}
               autoComplete="current-password"
               aria-invalid={Boolean(fieldErrors.password)}
@@ -86,7 +108,17 @@ export default function Login() {
           {pending ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
-      {USE_MOCK && <p className="arena-auth-related">Local demo account <code>riya</code> / <code>Demo@1234</code></p>}
+      <fieldset className="arena-auth-demo" disabled={pending}>
+        <legend>{admin ? 'Demo admin' : 'Demo players'}</legend>
+        <div className="arena-auth-demo-options">
+          {(admin ? [{ name: 'Admin', email: 'arena_admin@example.test' }] : demoPlayers).map(account => (
+            <button className="btn ghost" key={account.email} type="button" onClick={() => fillDemo(account)}>
+              Fill {account.name}{USE_MOCK && !admin ? ' credentials' : ' email'}
+            </button>
+          ))}
+        </div>
+        {(!USE_MOCK || admin) && <p>Enter the password provided by the site owner.</p>}
+      </fieldset>
     </ArenaAuth>
   )
 }

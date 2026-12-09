@@ -77,6 +77,17 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   await User.updateOne({ _id: admin.user.id }, { role: 'ADMIN' });
   assert.equal((await request('/admin/stats', { token: alice.accessToken })).status, 403);
   assert.equal((await request('/admin/stats', { token: admin.accessToken })).status, 200);
+  for (const [username, role, expectedStatus] of [
+    ['alice', 'PLAYER', 200], ['alice', 'ADMIN', 403],
+    ['admin', 'ADMIN', 200], ['admin', 'PLAYER', 403],
+  ]) {
+    const result = await request('/auth/login', {
+      method: 'POST', body: { email: `${username}@example.test`, password: 'demo-password', role },
+    });
+    assert.equal(result.status, expectedStatus);
+    if (expectedStatus === 200) assert.equal(result.body.data.user.role, role);
+    else assert.equal(result.body.error.code, 'WRONG_SIGN_IN');
+  }
 
   const friendRequest = await request('/friends/requests', {
     method: 'POST', token: alice.accessToken, body: { username: 'Bob' },

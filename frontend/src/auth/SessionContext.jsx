@@ -44,7 +44,7 @@ export function SessionProvider({ children }) {
     return () => controller.abort()
   }, [])
 
-  const login = useCallback(async (email, password) => saveLogin(await authApi.login(email, password)), [])
+  const login = useCallback(async (email, password, role) => saveLogin(await authApi.login(email, password, role)), [])
   const signup = useCallback(async (username, email, password) => saveLogin(await authApi.register(username, email, password)), [])
   const logout = useCallback(async () => {
     await signOut()

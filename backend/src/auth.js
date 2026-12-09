@@ -11,7 +11,11 @@ export const usernameInput = z.string().trim().regex(/^[A-Za-z0-9_]{3,24}$/);
 const email = z.email().trim().toLowerCase();
 const password = z.string().min(8).refine(value => Buffer.byteLength(value) <= 72, 'Use at most 72 UTF-8 bytes.');
 const register = z.object({ username: usernameInput, email, password });
-const login = z.object({ email, password: z.string().min(1).max(72) });
+const login = z.object({
+  email,
+  password: z.string().min(1).max(72),
+  role: z.enum(['PLAYER', 'ADMIN']).optional(),
+});
 const refresh = z.object({ refreshToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const accessLifetime = 7200;
 const sessionLifetime = 14 * 24 * 60 * 60 * 1000;
@@ -103,6 +107,10 @@ export function createAuth(config, revokeSockets) {
     const user = await User.findOne({ email: input.email }).select('+passwordHash');
     if (!(await bcrypt.compare(input.password, user?.passwordHash ?? dummyHash)) || !user) {
       throw new ArenaError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
+    }
+    if (input.role && input.role !== user.role) {
+      const portal = input.role === 'ADMIN' ? 'player' : 'admin';
+      throw new ArenaError(403, 'WRONG_SIGN_IN', `Use the ${portal} sign-in for this account.`);
     }
     if (user.isBanned) throw banned();
     ok(res, await issue(user));

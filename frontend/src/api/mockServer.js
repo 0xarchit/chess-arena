@@ -177,7 +177,7 @@ async function mockServer(method, path, { body, token }) {
   }
 
   if (parts[0] === 'auth' && parts[1] === 'login' && method === 'POST') {
-    const { username, password } = body
+    const { username, password, role } = body
     const reg = registered().find(
       (u) => u.username === username || u.email === username,
     )
@@ -186,6 +186,7 @@ async function mockServer(method, path, { body, token }) {
     )
     const user = reg && reg.password === password ? reg : demo
     if (!user) return err(401, 'BAD_CREDENTIALS', 'Wrong username or password.')
+    if (role && role !== user.role) return err(403, 'WRONG_SIGN_IN', 'Use the player sign-in for this account.')
     return { user: publicUser(user), accessToken: makeToken(user) }
   }
 

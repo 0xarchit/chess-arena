@@ -339,7 +339,7 @@ export default function Admin() {
   if (restoring) return <LoadingState label="Checking account access…" />
   if (user?.role !== 'ADMIN') {
     return <EmptyState title="Admin access required" hint="Only admin accounts can access moderation."
-      action={<Link to="/" className="btn">Back to lobby</Link>} />
+      action={<Link to="/admin/login" className="btn">Admin sign-in</Link>} />
   }
   return <AdminConsole />
 }

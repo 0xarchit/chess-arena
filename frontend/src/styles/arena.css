@@ -211,6 +211,24 @@
 .arena-auth-back { margin-bottom: 1.3rem; font-size: .86rem; }
 .arena-auth-form { margin-top: 1.3rem; }
 .arena-auth-form input { width: 100%; min-width: 0; }
+.arena-auth-demo { min-width: 0; margin: 1.3rem 0 0; padding: .8rem 0 0; border: 0; border-top: 1px solid #55402e; }
+.arena-auth-demo legend { padding: 0 .5rem 0 0; color: var(--ivory); font-weight: 650; }
+.arena-auth-demo-options { display: flex; flex-wrap: wrap; gap: .5rem; }
+.arena-auth-demo p { margin: .55rem 0 0; color: var(--text-dim); font-size: .86rem; }
+
+.arena-landing-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .75rem;
+  margin: .9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.arena-landing-features li { padding: 1.15rem; border: 1px solid #55402e; border-radius: var(--radius); background: #241d16; }
+.arena-landing-features svg { width: 1.3rem; height: 1.3rem; color: var(--accent); }
+.arena-landing-features h2 { margin: .45rem 0 .35rem; font-size: 1.12rem; }
+.arena-landing-features p { margin: 0; color: var(--text-dim); }
+.arena-landing-links { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; margin-top: 1.1rem; }
 @media (max-width: 690px) {
   .arena-auth { grid-template-columns: minmax(0, 1fr); }
   .arena-auth-art { min-height: 9rem; max-height: 12rem; }

@@ -23,8 +23,8 @@ function displayGame(game) {
 export const authApi = {
   register: (username, email, password) =>
     post('/auth/register', { username, email, password }, { auth: false }),
-  login: (email, password) =>
-    post('/auth/login', USE_MOCK ? { username: email, password } : { email, password }, { auth: false }),
+  login: (email, password, role) =>
+    post('/auth/login', USE_MOCK ? { username: email, password, role } : { email, password, role }, { auth: false }),
   me: (signal) => get('/auth/me', { signal }),
 }
 
