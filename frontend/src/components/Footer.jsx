@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { USE_MOCK } from '../api/client.js'
 
 export default function Footer() {
   return (
@@ -20,13 +21,14 @@ export default function Footer() {
           <Link to="/ai">Play vs AI</Link>
           <Link to="/leaderboard">Leaderboard</Link>
         </nav>
-        <div className="footer-col">
-          <h3>Demo</h3>
-          <p className="footer-note">
-            Sign in with <code>riya</code> / <code>Demo@1234</code> (any of the
-            eight seeded players works).
-          </p>
-        </div>
+        {USE_MOCK && (
+          <div className="footer-col">
+            <h3>Demo</h3>
+            <p className="footer-note">
+              Sign in with <code>riya</code> / <code>Demo@1234</code>.
+            </p>
+          </div>
+        )}
       </div>
       <div className="container footer-base">
         <span>Team round · PS 02 · Online Chess Arena</span>
