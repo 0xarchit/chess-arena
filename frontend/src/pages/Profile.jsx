@@ -1,25 +1,46 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { Activity, Download, Sparkles, Timer, Trophy, Zap } from 'lucide-react'
 import { usersApi, gamesApi } from '../api/endpoints.js'
+import { PlayerAvatar } from '../components/ArenaIdentity.jsx'
 import { EmptyState, ErrorState } from '../components/States.jsx'
 import { SkeletonTable } from '../components/Skeleton.jsx'
 import { useToast } from '../components/Toast.jsx'
+import '../styles/career.css'
 
 const CATEGORIES = [
-  { id: 'bullet', label: 'Bullet', tc: '1+0' },
-  { id: 'blitz', label: 'Blitz', tc: '3+2' },
-  { id: 'rapid', label: 'Rapid', tc: '10+0' },
+  { id: 'bullet', label: 'Bullet', icon: Zap },
+  { id: 'blitz', label: 'Blitz', icon: Trophy },
+  { id: 'rapid', label: 'Rapid', icon: Timer },
 ]
 
-function resultClass(r) {
-  if (r === '1-0') return 'result-win'
-  if (r === '0-1') return 'result-loss'
-  return 'result-draw'
+function RecordRing({ stats, total }) {
+  const results = [
+    { label: 'Wins', value: stats.wins, color: 'var(--ok)', start: 0 },
+    { label: 'Draws', value: stats.draws, color: 'var(--accent)', start: stats.wins },
+    { label: 'Losses', value: stats.losses, color: 'var(--danger)', start: stats.wins + stats.draws },
+  ]
+  return (
+    <div className="career-record">
+      <svg viewBox="0 0 44 44" aria-hidden="true">
+        <circle cx="22" cy="22" r="17" fill="none" stroke="var(--border)" strokeWidth="3" />
+        {total > 0 && results.filter((entry) => entry.value).map(({ label, value, color, start }) => (
+          <circle key={label} cx="22" cy="22" r="17" fill="none" stroke={color} strokeWidth="3"
+            pathLength="100" strokeDasharray={`${value / total * 100} 100`}
+            strokeDashoffset={-start / total * 100} transform="rotate(-90 22 22)" />
+        ))}
+        <text x="22" y="23" textAnchor="middle" dominantBaseline="middle">{total}</text>
+      </svg>
+      <dl>{results.map(({ label, value, color }) => (
+        <div key={label}><dt><i style={{ backgroundColor: color }} />{label}</dt><dd>{value}</dd></div>
+      ))}</dl>
+    </div>
+  )
 }
 
 /** Tiny dependency-free SVG line chart for rating history. */
 function RatingChart({ points, label }) {
-  if (!points || points.length < 2) return null
+  if (!points || points.length < 2) return <p className="career-chart-empty">Play rated {label.toLowerCase()} games to see your rating trend.</p>
   const w = 300
   const h = 120
   const vals = points.map((p) => p.rating)
@@ -36,7 +57,7 @@ function RatingChart({ points, label }) {
       <svg className="rating-chart" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label} rating history`}>
         <path d={d} fill="none" stroke="var(--accent)" strokeWidth="2" />
         {points.map((p, i) => (
-          <circle key={i} cx={x(i)} cy={y(p.rating)} r="2.5" fill="var(--accent)" />
+          <circle key={i} cx={x(i)} cy={y(p.rating)} r="3" fill="var(--accent)"><title>{p.rating} rating</title></circle>
         ))}
       </svg>
     </div>
@@ -106,64 +127,44 @@ export default function Profile() {
 
   const stats = profile.stats
   const total = stats.wins + stats.losses + stats.draws
-  const wPct = total ? (stats.wins / total) * 100 : 0
-  const lPct = total ? (stats.losses / total) * 100 : 0
-  const dPct = total ? (stats.draws / total) * 100 : 0
+  const history = profile.ratingHistory ?? []
 
   return (
-    <div>
-      <div className="profile-header">
-        <span className="avatar lg" aria-hidden="true">
-          {profile.username[0].toUpperCase()}
-        </span>
+    <div className="career-page">
+      <header className="career-profile-hero">
+        <PlayerAvatar name={profile.username} size="large" />
         <div>
-          <h1 className="page-title" style={{ marginBottom: 0 }}>
-            {profile.username}
-          </h1>
-          <p style={{ margin: '0.2rem 0 0', color: 'var(--text-dim)', fontSize: '0.9rem' }}>
-            {total} games against players · joined the arena
-          </p>
+          <h1>{profile.username}</h1>
+          <p>{total} games against players</p>
         </div>
-      </div>
+      </header>
 
-      <div className="profile-grid">
-        {CATEGORIES.map((c) => (
-          <div key={c.id} className="card stat-card">
-            <div className="label">{c.label}</div>
-            <div className="value">{profile.ratings[c.id]}</div>
-            <div className="sub">{c.tc}</div>
+      <div className="career-rating-strip" aria-label="Arena ratings">
+        {CATEGORIES.map(({ id, label, icon: Icon }) => (
+          <div key={id}>
+            <span><Icon aria-hidden="true" /> {label}</span>
+            <strong className="career-rating">{profile.ratings[id]}</strong>
           </div>
         ))}
-        <div className="card stat-card">
-          <div className="label">vs AI</div>
-          <div className="value" style={{ fontSize: '1.1rem' }}>
-            {stats.ai.wins}W / {stats.ai.losses}L / {stats.ai.draws}D
-          </div>
-          <div className="sub">unrated</div>
-        </div>
-        <div className="card stat-card">
-          <div className="label">Player record</div>
-          <div className="value" style={{ fontSize: '1.1rem' }}>
-            {stats.wins}W / {stats.losses}L / {stats.draws}D
-          </div>
-          <div className="wld" aria-hidden="true">
-            <span className="w" style={{ width: `${wPct}%` }} />
-            <span className="l" style={{ width: `${lPct}%` }} />
-            <span className="d" style={{ width: `${dPct}%` }} />
-          </div>
-        </div>
       </div>
 
-      <div className="card" style={{ marginBottom: '1.25rem' }}>
-        <h2 style={{ marginTop: 0, fontSize: '1.1rem' }}>Rating history</h2>
-        <div className="profile-grid" style={{ margin: 0 }}>
-          {(profile.ratingHistory || []).map((h) => (
-            <RatingChart key={h.category} points={h.points} label={h.category} />
-          ))}
-        </div>
+      <div className="career-performance">
+        <section className="career-panel">
+          <h2>Player record</h2>
+          <RecordRing stats={stats} total={total} />
+          <p className="career-ai-line"><Sparkles aria-hidden="true" /> <strong>Vs AI</strong> {stats.ai.wins}W / {stats.ai.losses}L / {stats.ai.draws}D <small>Unrated</small></p>
+        </section>
+        <section className="career-panel">
+          <h2><Activity aria-hidden="true" /> Rating history</h2>
+          <div className="career-charts">
+            {CATEGORIES.map(({ id, label }) => (
+              <div key={id}><h3>{label}</h3><RatingChart points={history.find((series) => series.category === id)?.points} label={label} /></div>
+            ))}
+          </div>
+        </section>
       </div>
 
-      <div className="card">
+      <section className="career-panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Recent games</h2>
           <div className="tabs" style={{ margin: 0 }}>
@@ -197,7 +198,6 @@ export default function Profile() {
                   <th>Result</th>
                   <th>Opponent</th>
                   <th>Time</th>
-                  <th>Moves</th>
                   <th>Rated</th>
                   <th>End</th>
                   <th>Actions</th>
@@ -220,18 +220,17 @@ export default function Profile() {
                         {g.mode === 'AI' ? opp : <Link to={`/u/${opp}`}>{opp}</Link>}
                       </td>
                       <td>{g.timeControl}</td>
-                      <td>{g.moves ?? '—'}</td>
-                      <td>{g.rated ? 'Rated' : 'Casual'}</td>
+                      <td>{g.rated ? 'Rated' : g.mode === 'AI' ? 'Unrated AI' : 'Casual'}</td>
                       <td style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>{g.endReason}</td>
                       <td>
                         {g.status !== 'ABORTED' && <><Link to={`/review/${g.id}`}>Review</Link>{' · '}</>}
-                        <a
-                          href="#"
-                          onClick={(e) => { e.preventDefault(); downloadPgn(g.id) }}
+                        <button
+                          className="btn ghost career-download" type="button"
+                          onClick={() => downloadPgn(g.id)}
                           aria-label={`Download PGN of game vs ${opp}`}
                         >
-                          PGN
-                        </a>
+                          <Download aria-hidden="true" /> PGN
+                        </button>
                       </td>
                     </tr>
                   )
@@ -250,7 +249,7 @@ export default function Profile() {
             Next →
           </button>
         </div>
-      </div>
+      </section>
     </div>
   )
 }
