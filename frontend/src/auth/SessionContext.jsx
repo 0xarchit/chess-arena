@@ -16,6 +16,15 @@ export function SessionProvider({ children }) {
   const navigate = useNavigate()
   const location = useLocation()
 
+  useEffect(() => {
+    const expire = () => {
+      clearSession()
+      setUser(null)
+    }
+    window.addEventListener('arena:session-expired', expire)
+    return () => window.removeEventListener('arena:session-expired', expire)
+  }, [])
+
   // Restore the signed-in user on reload; drop the session if the token is
   // rejected (expired / revoked).
   useEffect(() => {
@@ -44,8 +53,8 @@ export function SessionProvider({ children }) {
     }
   }, [])
 
-  const login = useCallback(async (username, password) => {
-    const { user: u, accessToken } = await authApi.login(username, password)
+  const login = useCallback(async (email, password) => {
+    const { user: u, accessToken } = await authApi.login(email, password)
     persistSession(u, accessToken)
     setUser(u)
     return u
@@ -59,6 +68,7 @@ export function SessionProvider({ children }) {
   }, [])
 
   const logout = useCallback(() => {
+    void authApi.logout().catch(() => {})
     clearSession()
     setUser(null)
     navigate('/login')

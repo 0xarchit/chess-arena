@@ -17,6 +17,7 @@ export default function Layout() {
             {user && <NavLink to="/" end>Play</NavLink>}
             <NavLink to="/leaderboard">Leaderboard</NavLink>
             {user && <NavLink to={`/u/${user.username}`}>Profile</NavLink>}
+            {user?.role === 'ADMIN' && <NavLink to="/admin">Admin</NavLink>}
           </nav>
           <div className="nav-spacer" />
           {user ? (

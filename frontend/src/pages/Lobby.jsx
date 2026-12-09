@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { gamesApi } from '../api/endpoints.js'
 import { ErrorState } from '../components/States.jsx'
 import LiveGames from '../components/LiveGames.jsx'
 import ChallengeCard from '../components/ChallengeCard.jsx'
 import { SkeletonTable } from '../components/Skeleton.jsx'
+import useMatchQueue from '../hooks/useMatchQueue.js'
+import { USE_MOCK } from '../api/client.js'
 
 const TIME_CONTROLS = [
   { id: '1+0', base: 1, inc: 0, label: 'Bullet' },
@@ -14,63 +16,26 @@ const TIME_CONTROLS = [
   { id: '10+0', base: 10, inc: 0, label: 'Rapid' },
 ]
 
-/**
- * Lobby (route `/`): quick pair, ratings, Play AI link, search/cancel states.
- *
- * Queue note for Frontend 2: `startSearch` is the seam that will switch from
- * this REST placeholder to `queue:join` over Socket.IO. Only the server-confirmed
- * `match:found` payload triggers navigation to `/game/:id`.
- */
 export default function Lobby() {
   const { user } = useSession()
-  const navigate = useNavigate()
-  const [searching, setSearching] = useState(null) // timeControl id
-  const [error, setError] = useState('')
-  const [result, setResult] = useState(null)
+  const queue = useMatchQueue()
+  const { searching } = queue
   const [live, setLive] = useState(null) // { items, onlineCount }
-  const cancelRef = useRef(false)
 
-  useEffect(() => () => (cancelRef.current = true), [])
-
-  // P1: live-games list + online count (GET /games/live), refreshed on mount.
   useEffect(() => {
     let cancelled = false
-    gamesApi
-      .live()
-      .then((data) => !cancelled && setLive(data))
-      .catch(() => !cancelled && setLive({ items: [], onlineCount: null }))
+    const load = () => {
+      gamesApi.live()
+        .then((data) => !cancelled && setLive(data))
+        .catch(() => !cancelled && setLive(current => current ?? { items: [], onlineCount: null }))
+    }
+    load()
+    const timer = setInterval(load, 15000)
     return () => {
       cancelled = true
+      clearInterval(timer)
     }
-  }, [])
-
-  async function startSearch(tc) {
-    setError('')
-    setResult(null)
-    setSearching(tc.id)
-    try {
-      // TODO(Frontend 2): replace with socket.emit('queue:join', { timeControl, rated: true })
-      // and wait for the 'match:found' event.
-      const match = await gamesApi.match(tc.id)
-      if (cancelRef.current) return
-      setResult(match)
-      // Server confirmed the match — only now do we navigate.
-      setTimeout(() => {
-        if (!cancelRef.current) navigate(`/game/${match.gameId}`)
-      }, 900)
-    } catch (err) {
-      if (!cancelRef.current) setError(err.message || 'Matchmaking failed.')
-      setSearching(null)
-    }
-  }
-
-  function cancelSearch() {
-    cancelRef.current = true
-    // TODO(Frontend 2): socket.emit('queue:leave')
-    setSearching(null)
-    setResult(null)
-    setTimeout(() => (cancelRef.current = false), 100)
-  }
+  }, [queue.ready])
 
   return (
     <div>
@@ -93,7 +58,7 @@ export default function Lobby() {
         ))}
       </div>
 
-      {error && <ErrorState title="Queue error" message={error} onRetry={() => setError('')} />}
+      {queue.error && <ErrorState title="Queue unavailable" message={queue.error} />}
 
       {searching ? (
         <div className="card searching-box" style={{ marginTop: '1.25rem' }}>
@@ -103,22 +68,9 @@ export default function Lobby() {
           <strong style={{ fontSize: '1.1rem' }}>
             Searching<span className="dots" /></strong> for a{' '}
             {searching} opponent
-          {result && (
-            <p style={{ marginTop: '0.75rem' }}>
-              Match found vs <strong>{result.opponent.username}</strong> ({result.opponent.rating})
-              — entering the game…
-            </p>
-          )}
-          {!result && (
-            <>
-              <p style={{ color: 'var(--text-dim)', fontSize: '0.88rem' }}>
-                Rating band widens every 10 seconds.
-              </p>
-              <button className="btn danger" onClick={cancelSearch} type="button">
-                Cancel search
-              </button>
-            </>
-          )}
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.88rem' }}>Rating band widens every 10 seconds.</p>
+          <button className="btn danger" onClick={queue.cancel} type="button">Cancel search</button>
+          {queue.suggestion && <p><Link to="/ai">Play AI while you wait</Link></p>}
         </div>
       ) : (
         <>
@@ -126,14 +78,15 @@ export default function Lobby() {
             <div className="card">
               <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>Quick pairing</h2>
               <p style={{ color: 'var(--text-dim)', fontSize: '0.9rem' }}>
-                Rated games against humans.
+                {queue.ready ? 'Rated games against humans.' : USE_MOCK ? 'Live pairing requires the backend.' : 'Connecting to matchmaking…'}
               </p>
               <div className="pair-grid">
                 {TIME_CONTROLS.map((tc) => (
                   <button
                     key={tc.id}
                     className="pair-btn"
-                    onClick={() => startSearch(tc)}
+                    onClick={() => queue.start(tc.id)}
+                    disabled={!queue.ready}
                     type="button"
                   >
                     {tc.id}
