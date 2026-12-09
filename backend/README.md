@@ -37,7 +37,7 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Admin | `PATCH /admin/reports/:id`, `PATCH /admin/users/:id` | Review reports or update a player's `isBanned` and `flagged` fields. |
 | Admin | `PATCH /admin/games/:id/void` | Void a finished game and revert its rating and stats transactionally. |
 
-Time controls are `1+0`, `3+2`, `5+0`, and `10+0`. Colours are `w`, `b`, and `random`. Move requests take `{ uci, moveNo, promotion? }`. `moveNo` is the one-based number of the proposed ply. The snapshot's `moveNo` is the count already applied. Promotion can be the UCI suffix or the separate field.
+Time controls are `1+0`, `3+2`, `5+0`, and `10+0`. Colours are `w`, `b`, and `random`. Move requests take `{ uci, moveNo, promotion?, positionRevision? }`. `moveNo` is the one-based number of the proposed ply. The snapshot's `moveNo` is the count already applied. Send the snapshot's `positionRevision` after any takeback. Promotion can be the UCI suffix or the separate field.
 
 For review, call `POST /games/:id/analysis` once, then poll `GET` while the HTTP status is 202. `READY` includes evaluations, classifications, and accuracy. A failed job returns `FAILED` and can be retried via POST. Evaluations use White's perspective. Mate is signed and separate from centipawns. The coach accepts `{ gameId, ply }` and returns the lines after the played move and the preferred move. The engine-generated explanation identifies a capture or mate when the opponent's best reply demonstrates one. An optional OpenAI-compatible provider can explain those same facts in plain language.
 
@@ -60,6 +60,8 @@ Connect to the API origin with `auth: { token: accessToken }`. Anonymous connect
 | Server → client | `game:error` | `{ event, gameId?, code, message, details? }`. |
 | Client → server | `game:resign`, `game:abort`, `game:draw-offer`, `game:draw-accept`, `game:draw-decline`, `game:claim-win`, `game:rematch` | `{ gameId }`. |
 | Server → client | `game:draw-offer`, `game:draw-decline` | `{ gameId, colour? }`. |
+| Client → server | `game:takeback-request`, `game:takeback-accept`, `game:takeback-decline` | Request with `{ gameId }` in a casual human game. The opponent can respond with `{ gameId, offerId }`. A move clears the pending offer. |
+| Server → client | `game:takeback-request`, `game:takeback-accept`, `game:takeback-decline` | `{ gameId, offer: { id, colour } }`. Accept also broadcasts a fresh `game:state` with the restored board and clocks. |
 | Server → client | `game:over` | `{ gameId, status, result, reason, clocks, ratingDelta, serverTs }`. Draws use `½-½` in JSON and `1/2-1/2` in PGN. |
 | Server → client | `game:rematch` | `{ gameId, requestedBy }`. When both accept, `match:found` carries the new game ID. |
 | Server → client | `opponent:status` | `{ gameId, connected, since, claimAt }`. A claim requires a continuous 60-second disconnect while the game is active. |
@@ -77,5 +79,5 @@ Clock values are milliseconds at the given server timestamp. Animate only the si
 - Connect the browser-owned Stockfish worker to the AI play screens. Map level to engine difficulty and submit both sides' legal plies in order. Verify the thinking state and browser responsiveness.
 - Integrate board interactions, visible clock syncing, chat, spectators, reconnect, rematch, and the disconnect-claim countdown. Run the two-browser demo and capture the timeout and rejected move.
 - Connect profile, leaderboards, review and coach screens, puzzles, and moderation to the backend. Verify charts, errors, and permission states in the UI.
-- Optional premoves and casual takebacks need board interaction and a team decision on how takebacks should appear in history. They were deferred. Multi-instance Socket.IO is an optional deployment extension.
+- Wire casual takeback controls and send the current position revision with each move. Premoves need board interaction. Multi-instance Socket.IO is an optional deployment extension.
 - Record the demo and verify the deployed frontend against the deployed API once the team has hosting and a deployment database.

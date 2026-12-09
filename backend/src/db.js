@@ -45,6 +45,8 @@ const game = new Schema({
   joined: { type: [String], default: [] },
   disconnectedAt: { w: Date, b: Date },
   drawOffer: String,
+  takebackOffer: { type: new Schema({ id: String, colour: String }, { _id: false }), default: undefined },
+  takebacks: [{ _id: false, move, requestedBy: String, at: Date }],
   rematch: { type: [String], default: [] },
   rematchGameId: String,
   chatDisabled: { type: Boolean, default: false },

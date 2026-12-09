@@ -17,6 +17,7 @@ const queueInput = z.object({ timeControl, rated: z.boolean().default(true) });
 const chatInput = gameInput.extend({ text: z.string().trim().min(1).max(300) });
 const chatToggle = gameInput.extend({ disabled: z.boolean() });
 const chatMute = gameInput.extend({ muted: z.boolean() });
+const takebackResponse = gameInput.extend({ offerId: z.uuid() });
 const profanity = /\b(?:fuck(?:ing|er)?|shit|bitch(?:es)?|asshole(?:s)?)\b/gi;
 const html = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const cleanChat = text => text.replace(profanity, word => '*'.repeat(word.length)).replace(/[&<>"']/g, char => html[char]);
@@ -33,9 +34,9 @@ export function createRealtime(server, config) {
   const viewers = id => io.sockets.adapter.rooms.get(watchingRoom(id))?.size ?? 0;
   const online = () => [...io.sockets.adapter.rooms.keys()].filter(key => key.startsWith('user:')).length;
 
-  async function publish({ game, moved, ended, started, offered, declined, voided, rematchRequested, rematch }) {
+  async function publish({ game, moved, ended, started, offered, declined, voided, rematchRequested, rematch, takeback }) {
     const output = io.to(room(game.id));
-    if (started) {
+    if (started || takeback?.type === 'accept') {
       const players = await playerViews([game]);
       const peers = await io.in(participantRoom(game.id)).fetchSockets();
       for (const side of ['w', 'b']) {
@@ -54,6 +55,7 @@ export function createRealtime(server, config) {
         gameId: game.id, ...move.toObject(), turn: game.turn, moveNo: game.moves.length,
         clocks: { w: game.clocks.wMs, b: game.clocks.bMs }, serverTs: +move.at,
         deadlineAt: game.deadlineAt, clockRunning: game.status === 'ACTIVE', drawOffer: game.drawOffer ?? null,
+        positionRevision: game.takebacks.length, takebackOffer: null,
       });
     }
     if (ended || voided) output.emit('game:over', {
@@ -63,6 +65,7 @@ export function createRealtime(server, config) {
     });
     if (offered) io.to(participantRoom(game.id)).emit('game:draw-offer', { gameId: game.id, colour: game.drawOffer });
     if (declined) io.to(participantRoom(game.id)).emit('game:draw-decline', { gameId: game.id });
+    if (takeback) io.to(participantRoom(game.id)).emit(`game:takeback-${takeback.type}`, { gameId: game.id, offer: takeback.offer });
     if (rematchRequested) io.to(participantRoom(game.id)).emit('game:rematch', { gameId: game.id, requestedBy: game.rematch });
     if (rematch) {
       for (const side of ['w', 'b']) notifyUser(playerAt(rematch, side), 'match:found', {
@@ -200,6 +203,14 @@ export function createRealtime(server, config) {
       for (const action of ['resign', 'abort', 'draw-offer', 'draw-accept', 'draw-decline']) {
         handle(`game:${action}`, gameInput, async ({ gameId }) => ({
           status: (await games.action(gameId, userId, action)).status,
+        }), { max: 3 });
+      }
+      handle('game:takeback-request', gameInput, async ({ gameId }) => ({
+        offer: (await games.takeback(gameId, userId, 'request')).takebackOffer,
+      }), { max: 3 });
+      for (const decision of ['accept', 'decline']) {
+        handle(`game:takeback-${decision}`, takebackResponse, async ({ gameId, offerId }) => ({
+          positionRevision: (await games.takeback(gameId, userId, decision, offerId)).takebacks.length,
         }), { max: 3 });
       }
       handle('game:claim-win', gameInput, async ({ gameId }) => {

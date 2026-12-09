@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { Chess } from 'chess.js';
 import mongoose from 'mongoose';
 import { Chat, Game, User } from './db.js';
@@ -61,6 +61,7 @@ export function createGameService(config, publish) {
     game.endedAt = new Date(now);
     game.deadlineAt = null;
     game.drawOffer = undefined;
+    game.takebackOffer = undefined;
     if (!aborted) await recordResult(game, session, config.ELO_K);
     return game.save({ session });
   }
@@ -138,7 +139,7 @@ export function createGameService(config, publish) {
       if (expired) return { ...expired, error: gameOver() };
       if (game.status !== 'ACTIVE') throw notActive();
       if (!ai && side !== game.turn) throw new ArenaError(409, 'NOT_YOUR_TURN', 'Wait for your turn.');
-      if (input.moveNo !== game.moves.length + 1) {
+      if (input.moveNo !== game.moves.length + 1 || (input.positionRevision ?? 0) !== game.takebacks.length) {
         throw new ArenaError(409, 'STALE_MOVE', 'The board has changed. Resync and try again.');
       }
       const board = replay(game);
@@ -162,6 +163,7 @@ export function createGameService(config, publish) {
       game.clocks = { wMs: clocks.w, bMs: clocks.b, lastMoveAt: new Date(now) };
       game.deadlineAt = new Date(now + clocks[game.turn]);
       if (game.drawOffer && game.drawOffer !== colour) game.drawOffer = undefined;
+      game.takebackOffer = undefined;
       const ending = terminal(board);
       if (ending) await finish(game, ending, now, session);
       else await game.save({ session });
@@ -176,7 +178,7 @@ export function createGameService(config, publish) {
       if (!open.includes(game.status)) throw gameOver();
       const expired = await expireIfDue(game, session, now);
       if (expired) return { ...expired, error: gameOver() };
-      if (actionName === 'abort' && game.moves.length < 2) {
+      if (actionName === 'abort' && game.moves.length + game.takebacks.length < 2) {
         await finish(game, { result: '*', reason: 'ABORT' }, now, session);
         return { game, changed: true, ended: true };
       }
@@ -205,6 +207,43 @@ export function createGameService(config, publish) {
       if (!ending) throw conflict('That action is unavailable.');
       await finish(game, ending, now, session);
       return { game, changed: true, ended: true };
+    });
+  }
+
+  async function takeback(gameId, userId, decision, offerId) {
+    return change(gameId, async (game, session, now) => {
+      const side = requireMember(game, userId);
+      if (!open.includes(game.status)) throw gameOver();
+      const expired = await expireIfDue(game, session, now);
+      if (expired) return { ...expired, error: gameOver() };
+      if (game.status !== 'ACTIVE') throw notActive();
+      if (game.rated || !game.moves.length) throw conflict('Takebacks require an active casual game with at least one move.');
+
+      const offer = game.takebackOffer;
+      if (decision === 'request') {
+        if (offer) throw conflict('A takeback request is already pending.');
+        game.takebackOffer = { id: randomUUID(), colour: side };
+        await game.save({ session });
+        return { game, changed: true, takeback: { type: 'request', offer: game.takebackOffer } };
+      }
+      if (!offer || offer.id !== offerId || offer.colour !== opposite(side)) {
+        throw conflict('There is no matching takeback request from your opponent.');
+      }
+
+      game.takebackOffer = undefined;
+      if (decision === 'accept') {
+        const undone = game.moves.pop();
+        game.takebacks.push({ move: undone.toObject(), requestedBy: offer.colour, at: new Date(now) });
+        const previous = game.moves.at(-1);
+        const remaining = colour => game.moves.findLast(move => move.by === colour)?.timeLeftMs ?? game.timeControl.baseMs;
+        game.fen = previous?.fen ?? game.initialFen;
+        game.turn = undone.by;
+        game.clocks = { wMs: remaining('w'), bMs: remaining('b'), lastMoveAt: new Date(now) };
+        game.deadlineAt = new Date(now + remaining(undone.by));
+        game.drawOffer = undefined;
+      }
+      await game.save({ session });
+      return { game, changed: true, takeback: { type: decision, offer } };
     });
   }
 
@@ -249,7 +288,7 @@ export function createGameService(config, publish) {
     for (const result of results) if (result.status === 'rejected') console.error(result.reason);
   }
 
-  return { create, load, withCurrentGame, join, disconnect, move, action, requestRematch, voidGame, expireDue, requireMember };
+  return { create, load, withCurrentGame, join, disconnect, move, action, takeback, requestRematch, voidGame, expireDue, requireMember };
 }
 
 export async function playerViews(games) {
@@ -269,6 +308,8 @@ export function gameView(game, players, viewerId, now = Date.now()) {
     mode: game.mode, rated: game.rated, aiLevel: game.aiLevel, status: game.status,
     initialFen: game.initialFen, fen: game.fen, turn: game.turn, moves: game.moves,
     moveNo: game.moves.length, clocks: displayClocks(game, now), serverTs: now,
+    positionRevision: game.takebacks?.length ?? 0,
+    ...(sideOf(game, viewerId) && { takebackOffer: game.takebackOffer ?? null }),
     deadlineAt: game.deadlineAt, clockRunning: game.status === 'ACTIVE' && Boolean(game.clocks.lastMoveAt),
     result: game.result, reason: game.endReason, ratingBefore: game.ratingBefore, ratingDelta: game.ratingDelta,
     drawOffer: game.drawOffer, rematchGameId: game.rematchGameId, chatDisabled: game.chatDisabled,

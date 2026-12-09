@@ -15,6 +15,7 @@ export const moveInput = z.object({
   uci: z.string().regex(/^[a-h][1-8][a-h][1-8][qrbn]?$/),
   promotion: z.enum(['q', 'r', 'b', 'n']).optional(),
   moveNo: z.number().int().min(1),
+  positionRevision: z.number().int().min(0).optional(),
 });
 export const pageInput = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
