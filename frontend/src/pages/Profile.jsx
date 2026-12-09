@@ -209,6 +209,9 @@ export default function Profile() {
                   const opp = isWhite ? g.black : g.white
                   const won = (g.result === '1-0' && isWhite) || (g.result === '0-1' && !isWhite)
                   const drew = g.result === '1/2-1/2'
+                  const ratingLabel = g.rated
+                    ? (g.status === 'ABORTED' ? 'Unrated' : 'Rated')
+                    : (g.mode === 'AI' ? 'Unrated AI' : 'Casual')
                   return (
                     <tr key={g.id}>
                       <td>
@@ -220,7 +223,7 @@ export default function Profile() {
                         {g.mode === 'AI' ? opp : <Link to={`/u/${opp}`}>{opp}</Link>}
                       </td>
                       <td>{g.timeControl}</td>
-                      <td>{g.rated ? 'Rated' : g.mode === 'AI' ? 'Unrated AI' : 'Casual'}</td>
+                      <td>{ratingLabel}</td>
                       <td style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>{g.endReason}</td>
                       <td>
                         {g.status !== 'ABORTED' && <><Link to={`/review/${g.id}`}>Review</Link>{' · '}</>}
