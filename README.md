@@ -1,9 +1,89 @@
-# Online Chess Arena
+# Online Chess Arena · PS 02
 
-An end-term project for real-time rated chess, unrated Player vs AI matches, and post-game review. The repository currently contains the project scaffold.
+Chess Arena supports rated multiplayer, casual challenges, unrated matches against Stockfish, and post-game analysis. The problem statement describes the exam requirements. [PS 02](ps.md)
 
-- `frontend/` contains the browser app.
-- `backend/` contains the API and multiplayer server.
-- `localai/` contains the browser-based WASM engine for Player vs AI.
+## Team
 
-See [ps.md](ps.md) for the project requirements and [AGENTS.md](AGENTS.md) for ownership and branch rules.
+| GitHub | Area |
+| --- | --- |
+| [0xarchit](https://github.com/0xarchit) | Browser Stockfish, backend and final integration |
+| [sanatanisher01](https://github.com/sanatanisher01) | Backend, live previews and frontend redesign |
+| [AnshiniChaturvedi](https://github.com/AnshiniChaturvedi) | Lobby and account screens |
+| [arushsaxena2415800017](https://github.com/arushsaxena2415800017) | Live game room and spectating |
+| [AnujSharma147](https://github.com/AnujSharma147) | AI play, review, puzzles and moderation |
+
+## Features
+
+- Rated pairing at 1+0, 3+2, 5+0 and 10+0, with server-validated moves, server clocks and Elo by time category.
+- Match resumption, spectator rooms, draw offers, rematches, chat controls and casual takebacks.
+- Friends, direct challenges, and shareable invitations with a choice of colour and time control.
+- Eight Stockfish difficulty levels in a browser worker, with unrated games saved for review.
+- Cached Stockfish evaluations, move classifications, accuracy, coach explanations and puzzles from past games.
+- Player profiles, leaderboards, PGN downloads, and an admin console for reports, bans and rating reversals.
+
+## Architecture
+
+The React and Vite frontend uses Express for REST and Socket.IO for live events. The backend validates moves with chess.js, owns game deadlines, and writes games and ratings to a MongoDB replica set through Mongoose. Stockfish runs in a browser Web Worker for AI opponents and a backend subprocess for per-position review.
+
+```mermaid
+flowchart LR
+    Browser["React browser app"] -->|"REST and Socket.IO"| Server["Express multiplayer server"]
+    Browser --> Worker["Stockfish WASM worker"]
+    Server --> Mongo["MongoDB replica set"]
+    Server --> Engine["Stockfish review process"]
+    Server --> Coach["Optional LLM provider"]
+```
+
+## Run locally
+
+Install Git and Node.js 22 or newer. Use MongoDB Atlas or start a local replica set named `rs0`. The backend guide includes the replica set initialization command. [MongoDB setup](backend/README.md#run-locally)
+
+1. Clone the repository and open it.
+
+   ```sh
+   git clone https://github.com/0xarchit/chess-arena.git
+   cd chess-arena
+   ```
+
+2. In `backend/`, run `npm ci` and copy `.env.example` to `.env`. Set `MONGO_URI` to your replica set database and `JWT_SECRET` to a newly generated secret. Keep `CLIENT_URL=http://localhost:5173` for the default frontend.
+
+   ```sh
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   npm run seed
+   npm run dev
+   ```
+
+3. In a second terminal, open `frontend/` and run the app.
+
+   ```sh
+   npm ci
+   npm run dev
+   ```
+
+4. Open the app and sign in. To play multiplayer on the same machine, sign into two different player accounts using separate browser profiles or a private window. [App](http://localhost:5173) · [API health](http://localhost:5000/health)
+
+The default Vite proxy sends `/api` and `/socket.io` to the backend. The frontend build prepares the browser engine automatically.
+
+### Demo accounts
+
+The seed command creates the following local evaluation accounts and completed games. All demo accounts use `ArenaDemo2026` unless you set `DEMO_PASSWORD` before seeding.
+
+| Role | Email |
+| --- | --- |
+| Player | `arena_riya@example.test` |
+| Player | `arena_kabir@example.test` |
+| Admin | `arena_admin@example.test` |
+| Spectator | Open a live game's watch link in a signed-out window |
+
+## API and checks
+
+- REST endpoints and Socket.IO event payloads. [Backend guide](backend/README.md#rest-api)
+- Example requests with demo sign-in. [Postman collection](backend/Chess-Arena.postman_collection.json)
+- Run `npm test` in `backend/` for unit and engine checks. For database integration, set `TEST_MONGO_URI` to a disposable replica-set database ending in `_test` and run `npm run test:integration`.
+- Run `npm run build` and `node --test scripts/*.test.mjs` in `frontend/`.
+
+## Deployment
+
+The evaluation setup runs locally. To host it, run one long-lived backend instance that supports WebSockets, connect it to a replica set, and configure `CLIENT_URL` with the frontend origin. Serve `frontend/dist` from a static host with a fallback to `index.html` for application routes. Before building, set `VITE_API_URL` to the public backend URL ending in `/api/v1`. The socket uses the same origin by default. Keep the built Stockfish assets together.
+
+With an OpenAI-compatible provider configured through `AI_API_KEY`, `AI_API_URL` and `AI_MODEL`, the coach can explain the move using supplied engine lines. Stockfish explanations remain available when the provider is unavailable. [Backend configuration](backend/.env.example)

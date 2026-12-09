@@ -59,9 +59,9 @@ Connect to the API origin with `auth: { token: accessToken }`. Anonymous connect
 | Server → client | `match:found` | `{ gameId, colour, opponent?, rematchOf? }`. |
 | Client → server | `game:join`, `game:leave` | `{ gameId }`. Join again on reconnect. AI game owners can subscribe for state, moves and timeouts. AI game moves still use REST. |
 | Client → server | `watch:join`, `watch:leave` | `{ gameId }`. |
-| Server → client | `game:state` | Full snapshot with FEN, players, moves, clocks, and status. Participants receive chat and opponent presence on join. |
+| Server → client | `game:state` | Full snapshot with FEN, players, moves, clocks, status, and `positionRevision`. Participants also receive chat, `chatMuted`, `takebackOffer`, and opponent presence on join. |
 | Client → server | `game:move` | `{ gameId, uci, moveNo, promotion? }`. |
-| Server → client | `game:moved` | `{ gameId, san, uci, fen, by, at, timeLeftMs, clocks, turn, moveNo, serverTs, clockRunning, deadlineAt, drawOffer }`. |
+| Server → client | `game:moved` | `{ gameId, san, uci, fen, by, at, timeLeftMs, clocks, turn, moveNo, serverTs, clockRunning, deadlineAt, drawOffer, positionRevision, takebackOffer }`. |
 | Server → client | `game:error` | `{ event, gameId?, code, message, details? }`. |
 | Client → server | `game:resign`, `game:abort`, `game:draw-offer`, `game:draw-accept`, `game:draw-decline`, `game:claim-win`, `game:rematch` | `{ gameId }`. |
 | Server → client | `game:draw-offer`, `game:draw-decline` | `{ gameId, colour? }`. |
@@ -79,11 +79,6 @@ Connect to the API origin with `auth: { token: accessToken }`. Anonymous connect
 
 Clock values are milliseconds at the given server timestamp. Animate only the side to move, and only when `clockRunning` is true. A human game's first move starts the clocks. MongoDB stores deadlines and the ticker applies timeouts without client messages. Ratings use a flat K of 32 by default. Rated game completion and voiding use MongoDB transactions. Matchmaking queues, presence notifications, and analysis scheduling assume one long-running backend instance. For deployment, point MongoDB at a replica set and authorize the frontend origin in `CLIENT_URL`.
 
-## Frontend integration pending
+## Frontend
 
-- Wire forms, protected pages, lobby, invitation links, match navigation, and account logout to the documented contracts.
-- Connect the browser-owned Stockfish worker to the AI play screens. Map level to engine difficulty and submit both sides' legal plies in order. Verify the thinking state and browser responsiveness.
-- Integrate board interactions, visible clock syncing, chat, spectators, reconnect, rematch, and the disconnect-claim countdown. Run the two-browser demo and capture the timeout and rejected move.
-- Connect profile, leaderboards, review and coach screens, puzzles, and moderation to the backend. Verify charts, errors, and permission states in the UI.
-- Wire casual takeback controls and send the current position revision with each move. Premoves need board interaction. Multi-instance Socket.IO is an optional deployment extension.
-- Record the demo and verify the deployed frontend against the deployed API once the team has hosting and a deployment database.
+The React app uses these contracts for session refresh, resumed games, friends, challenges and live rooms. Live moves include the current `positionRevision`, so an older move cannot overwrite a position restored by a takeback. [Frontend setup](../frontend/README.md)
