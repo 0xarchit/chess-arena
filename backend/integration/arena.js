@@ -78,6 +78,21 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await request('/admin/stats', { token: alice.accessToken })).status, 403);
   assert.equal((await request('/admin/stats', { token: admin.accessToken })).status, 200);
 
+  const friendRequest = await request('/friends/requests', {
+    method: 'POST', token: alice.accessToken, body: { username: 'Bob' },
+  });
+  assert.equal(friendRequest.status, 200);
+  const friendshipId = friendRequest.body.data.id;
+  const incoming = await request('/friends?status=INCOMING', { token: bob.accessToken });
+  assert.deepEqual(incoming.body.data.items.map(({ id, player }) => ({ id, player })), [
+    { id: friendshipId, player: { id: alice.user.id, username: 'alice' } },
+  ]);
+  const crossRequest = await request('/friends/requests', {
+    method: 'POST', token: bob.accessToken, body: { username: 'alice' },
+  });
+  assert.equal(crossRequest.body.data.id, friendshipId);
+  assert.equal(crossRequest.body.data.direction, 'INCOMING');
+
   const a = await connect(alice.accessToken);
   let b = await connect(bob.accessToken);
   const spectator = await connect();

@@ -72,6 +72,11 @@ const challenge = new Schema({
   timeControl: String, rated: Boolean, colour: String,
   expiresAt: { type: Date, expires: 0 }, gameId: String,
 }, timestamps);
+const friendship = new Schema({
+  first: indexedId, second: indexedId, requestedBy: String,
+  status: { type: String, enum: ['PENDING', 'ACCEPTED'], default: 'PENDING' },
+}, timestamps);
+friendship.index({ first: 1, second: 1 }, { unique: true });
 const report = new Schema({
   reporterId: String, reportedId: String, gameId: String, reason: String,
   status: { type: String, enum: ['OPEN', 'DISMISSED', 'UPHELD'], default: 'OPEN', index: true },
@@ -95,6 +100,7 @@ export const Login = mongoose.model('Login', login);
 export const Game = mongoose.model('Game', game);
 export const Rating = mongoose.model('RatingHistory', rating);
 export const Challenge = mongoose.model('Challenge', challenge);
+export const Friendship = mongoose.model('Friendship', friendship);
 export const Report = mongoose.model('Report', report);
 export const Chat = mongoose.model('Chat', chat);
 export const Analysis = mongoose.model('Analysis', analysis);

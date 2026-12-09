@@ -23,6 +23,7 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Signed in | `GET /auth/me`, `POST /auth/logout` | Current user, or revoke the current token and disconnect its sockets. |
 | Public | `GET /platform`, `GET /games/live` | Online user count and paginated live games. Search by player username and sort by `createdAt` or `-createdAt`. |
 | Player | `GET /games/active` | Your current games and their IDs, colours, and deadlines. Optional `mode` filters human and AI games. |
+| Player | `POST /friends/requests`, `GET /friends` | Send a request with `{ username }` and list relationships by `status=INCOMING`, `OUTGOING`, or `ACCEPTED` (default). |
 | Public | `GET /games/:id`, `GET /games/:id/pgn` | Public game snapshot and PGN export. Participant chat is delivered via Socket.IO. |
 | Public | `GET /users/:username`, `GET /users/:username/games`, `GET /leaderboard` | Ratings, stats, rating history, recent games, and category rankings. |
 | Player | `POST /challenges` | Create a link with time control, rated flag, colour, and optional recipient username in `to`. |

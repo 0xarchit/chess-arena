@@ -6,6 +6,7 @@ import { pgnOf, sideOf } from './chess.js';
 import { Challenge, Game, Login, Rating, Report, User } from './db.js';
 import { gameView, playerViews, snapshot } from './games.js';
 import { explainMove, personalPuzzles, reviewSummary, solvePuzzle } from './analysis.js';
+import { friendRoutes } from './friends.js';
 import { ArenaError, category, colour, escapeRegex, moveInput, notFound, objectId, ok, pageInput, paginate, timeControl } from './http.js';
 
 const live = ['WAITING', 'ACTIVE'];
@@ -45,6 +46,7 @@ function summary(game, players, viewerId) {
 export function arenaRoutes({ auth, games, analysis, challenges, realtime, config }) {
   const routes = Router();
   routes.use('/auth', auth.routes);
+  routes.use('/friends', friendRoutes(auth));
   routes.get('/platform', (req, res) => ok(res, { onlinePlayers: realtime.online() }));
 
   routes.get('/games/live', async (req, res) => {
