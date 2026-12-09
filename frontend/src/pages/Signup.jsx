@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
+import ArenaAuth from '../components/ArenaAuth.jsx'
 
 export default function Signup() {
   const { signup } = useSession()
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [form, setForm] = useState({ username: '', email: '', password: '', confirm: '' })
   const [show, setShow] = useState(false)
@@ -45,7 +47,7 @@ export default function Signup() {
     setPending(true)
     try {
       await signup(form.username.trim(), form.email.trim(), form.password)
-      navigate('/', { replace: true })
+      navigate(location.state?.from || '/', { replace: true })
     } catch (err) {
       setApiError(err.message || 'Registration failed. Please try again.')
     } finally {
@@ -56,20 +58,16 @@ export default function Signup() {
   const field = (key, label, props) => (
     <div className="field">
       <label htmlFor={`su-${key}`}>{label}</label>
-      <input id={`su-${key}`} value={form[key]} onChange={set(key)} {...props} />
-      <span className="error">{fieldErrors[key] || ''}</span>
+      <input id={`su-${key}`} value={form[key]} onChange={set(key)}
+        aria-invalid={Boolean(fieldErrors[key])} aria-describedby={fieldErrors[key] ? `su-${key}-error` : undefined} {...props} />
+      {fieldErrors[key] && <span id={`su-${key}-error`} className="error">{fieldErrors[key]}</span>}
     </div>
   )
 
   return (
-    <div className="auth-wrapper">
-      <div className="auth-logo">
-        <span className="mark" aria-hidden="true" />
-        <strong style={{ fontSize: '1.1rem' }}>Chess Arena</strong>
-      </div>
-      <h1 className="page-title" style={{ textAlign: 'center' }}>Create your account</h1>
+    <ArenaAuth title="Create your account" description="Play rated matches and track your progress." related={<>Already registered? <Link to="/login" state={location.state}>Sign in</Link></>}>
       {apiError && <div className="form-error" role="alert">{apiError}</div>}
-      <form className="card" onSubmit={onSubmit} noValidate>
+      <form className="arena-auth-form" onSubmit={onSubmit} noValidate>
         {field('username', 'Username', { autoComplete: 'username' })}
         {field('email', 'Email', { type: 'email', autoComplete: 'email' })}
         <div className="field">
@@ -79,6 +77,8 @@ export default function Signup() {
               id="su-password"
               type={show ? 'text' : 'password'}
               autoComplete="new-password"
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? 'su-password-error' : undefined}
               value={form.password}
               onChange={set('password')}
             />
@@ -91,16 +91,13 @@ export default function Signup() {
               {show ? 'Hide' : 'Show'}
             </button>
           </div>
-          <span className="error">{fieldErrors.password || ''}</span>
+          {fieldErrors.password && <span id="su-password-error" className="error">{fieldErrors.password}</span>}
         </div>
         {field('confirm', 'Confirm password', { type: show ? 'text' : 'password', autoComplete: 'new-password' })}
         <button className="btn primary block" disabled={pending} type="submit">
           {pending ? 'Creating account…' : 'Create account'}
         </button>
       </form>
-      <p style={{ textAlign: 'center', marginTop: '1rem' }}>
-        Already registered? <Link to="/login">Sign in</Link>
-      </p>
-    </div>
+    </ArenaAuth>
   )
 }
