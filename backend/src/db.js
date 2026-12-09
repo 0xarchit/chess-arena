@@ -27,6 +27,8 @@ const login = new Schema({
   _id: String,
   userId: indexedId,
   expiresAt: { type: Date, required: true, expires: 0 },
+  accessId: String,
+  refreshHash: { type: String, unique: true, sparse: true, select: false },
 });
 const move = new Schema({
   san: String, uci: String, fen: String, by: String, timeLeftMs: Number, at: Date,

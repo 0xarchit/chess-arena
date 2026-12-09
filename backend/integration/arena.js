@@ -305,6 +305,16 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal(ban.status, 200);
   await disconnected;
   assert.equal((await request('/auth/me', { token: bob.accessToken })).status, 403);
-  await request('/auth/logout', { method: 'POST', token });
+  const oldSocket = event(aiOwner, 'disconnect');
+  const rotate = refreshToken => request('/auth/refresh', { method: 'POST', body: { refreshToken } });
+  const rotations = await Promise.all([rotate(alice.refreshToken), rotate(alice.refreshToken)]);
+  assert.deepEqual(rotations.map(result => result.status).sort(), [200, 401]);
+  const fresh = rotations.find(result => result.status === 200).body.data;
+  await oldSocket;
   assert.equal((await request('/auth/me', { token })).status, 401);
+  assert.equal((await request('/auth/me', { token: fresh.accessToken })).status, 200);
+  assert.equal((await rotate(alice.refreshToken)).status, 401);
+  assert.equal((await request('/auth/logout', { method: 'POST', token: fresh.accessToken })).status, 200);
+  assert.equal((await request('/auth/me', { token: fresh.accessToken })).status, 401);
+  assert.equal((await rotate(fresh.refreshToken)).status, 401);
 });

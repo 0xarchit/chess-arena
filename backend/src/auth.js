@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Router } from 'express';
@@ -12,6 +12,11 @@ const email = z.email().trim().toLowerCase();
 const password = z.string().min(8).refine(value => Buffer.byteLength(value) <= 72, 'Use at most 72 UTF-8 bytes.');
 const register = z.object({ username: usernameInput, email, password });
 const login = z.object({ email, password: z.string().min(1).max(72) });
+const refresh = z.object({ refreshToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+const accessLifetime = 7200;
+const sessionLifetime = 14 * 24 * 60 * 60 * 1000;
+const newRefreshToken = () => randomBytes(32).toString('base64url');
+const hashToken = token => createHash('sha256').update(token).digest('hex');
 const dummyHash = await bcrypt.hash(randomUUID(), 12);
 const unauthorized = () => new ArenaError(401, 'UNAUTHENTICATED', 'Sign in to continue.');
 export const forbidden = () => new ArenaError(403, 'FORBIDDEN', 'You do not have permission for this action.');
@@ -33,7 +38,10 @@ export function createAuth(config, revokeSockets) {
       throw unauthorized();
     }
     const [session, user] = await Promise.all([
-      Login.findOne({ _id: claims.jti, userId: claims.sub, expiresAt: { $gt: new Date() } }).lean(),
+      Login.findOne({
+        _id: claims.sid ?? claims.jti, userId: claims.sub, expiresAt: { $gt: new Date() },
+        accessId: claims.sid ? claims.jti : { $exists: false },
+      }).lean(),
       User.findById(claims.sub),
     ]);
     if (user?.isBanned) throw banned();
@@ -54,17 +62,29 @@ export function createAuth(config, revokeSockets) {
     }];
   }
 
-  async function issue(user) {
-    const sessionId = randomUUID();
-    const expiresIn = 7200;
-    const accessToken = jwt.sign({}, config.JWT_SECRET, {
-      algorithm: 'HS256', subject: user.id, jwtid: sessionId, issuer: 'chess-arena', expiresIn,
+  function tokens(user, session, refreshToken) {
+    const secondsLeft = Math.max(1, Math.floor((+session.expiresAt - Date.now()) / 1000));
+    const expiresIn = Math.min(accessLifetime, secondsLeft);
+    const accessToken = jwt.sign({ sid: session.id }, config.JWT_SECRET, {
+      algorithm: 'HS256', subject: user.id, jwtid: session.accessId, issuer: 'chess-arena', expiresIn,
     });
-    await Login.create({ _id: sessionId, userId: user.id, expiresAt: new Date(Date.now() + expiresIn * 1000) });
-    return { accessToken, expiresIn, user: account(user, true) };
+    return { accessToken, expiresIn, refreshToken, refreshExpiresAt: session.expiresAt, user: account(user, true) };
+  }
+
+  async function issue(user) {
+    const refreshToken = newRefreshToken();
+    const session = await Login.create({
+      _id: randomUUID(), userId: user.id, accessId: randomUUID(),
+      refreshHash: hashToken(refreshToken), expiresAt: new Date(Date.now() + sessionLifetime),
+    });
+    return tokens(user, session, refreshToken);
   }
 
   const routes = Router();
+  routes.use((req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   routes.use(rateLimit({
     windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: 'draft-8', legacyHeaders: false,
     handler: (req, res, next) => next(new ArenaError(429, 'RATE_LIMITED', 'Too many auth requests. Try again later.')),
@@ -86,6 +106,21 @@ export function createAuth(config, revokeSockets) {
     }
     if (user.isBanned) throw banned();
     ok(res, await issue(user));
+  });
+  routes.post('/refresh', async (req, res) => {
+    const { refreshToken } = refresh.parse(req.body);
+    const nextToken = newRefreshToken();
+    const session = await Login.findOneAndUpdate({
+      refreshHash: hashToken(refreshToken), expiresAt: { $gt: new Date() },
+    }, {
+      $set: { accessId: randomUUID(), refreshHash: hashToken(nextToken) },
+    }, { returnDocument: 'after' });
+    if (!session) throw unauthorized();
+    const user = await User.findById(session.userId);
+    if (!user) throw unauthorized();
+    if (user.isBanned) throw banned();
+    revokeSockets(session.id);
+    ok(res, tokens(user, session, nextToken));
   });
   routes.get('/me', required, (req, res) => ok(res, account(req.auth.user, true)));
   routes.post('/logout', required, async (req, res) => {

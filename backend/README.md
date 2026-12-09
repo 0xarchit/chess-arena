@@ -19,8 +19,9 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 
 | Access | Method and path | Purpose |
 | --- | --- | --- |
-| Public | `POST /auth/register`, `POST /auth/login` | Register or sign in and issue a JWT. |
-| Signed in | `GET /auth/me`, `POST /auth/logout` | Current user, or revoke the current token and disconnect its sockets. |
+| Public | `POST /auth/register`, `POST /auth/login` | Register or sign in. Returns `accessToken`, `expiresIn`, `refreshToken`, `refreshExpiresAt`, and `user`. |
+| Refresh token | `POST /auth/refresh` | Send `{ refreshToken }` to rotate both tokens. Run one refresh at a time and reconnect sockets with the new access token. |
+| Signed in | `GET /auth/me`, `POST /auth/logout` | Current user, or revoke the session and disconnect its sockets. |
 | Public | `GET /platform`, `GET /games/live` | Online user count and paginated live games. Search by player username and sort by `createdAt` or `-createdAt`. |
 | Player | `GET /games/active` | Your current games and their IDs, colours, and deadlines. Optional `mode` filters human and AI games. |
 | Player | `POST /friends/requests`, `GET /friends` | Send a request with `{ username }` and list relationships by `status=INCOMING`, `OUTGOING`, or `ACCEPTED` (default). |
