@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { reviewApi } from '../api/task3.js'
 import { useSession } from '../auth/SessionContext.jsx'
 import ChessBoard from '../components/ChessBoard.jsx'
 import ReviewStudy, { mateChange, moveNumber, useVariation, VariationPanel } from '../components/task3/ReviewStudy.jsx'
+import { StudyHeader, StudyIcon } from '../components/task3/StudyIdentity.jsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/States.jsx'
 import '../styles/task3.css'
 
@@ -11,13 +12,14 @@ const reviewable = (game) => ['FINISHED', 'VOIDED'].includes(game.status)
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 const scoreNumber = (score) => score.mate != null ? Math.sign(score.mate) * 6 : clamp((score.cp ?? 0) / 100, -6, 6)
 const critical = new Set(['Inaccuracy', 'Mistake', 'Blunder'])
+const gradeIcon = { Best: 'check', Excellent: 'plus', Good: 'check', Inaccuracy: 'question', Mistake: 'alert', Blunder: 'cross' }
 const playbackSpeeds = [
   [1400, 'Slow'], [800, 'Normal'], [400, 'Fast'],
 ]
 
 function scoreLabel(score) {
   if (!score) return '—'
-  if (score.mate != null) return `${score.mate < 0 ? 'Black' : 'White'} mate in ${Math.abs(score.mate)}`
+  if (score.mate != null) return score.mate === 0 ? 'Checkmate' : `${score.mate < 0 ? 'Black' : 'White'} mate in ${Math.abs(score.mate)}`
   const value = (score.cp ?? 0) / 100
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}`
 }
@@ -65,7 +67,7 @@ function useReviewAnalysis(id, enabled, revision) {
   return { review, error }
 }
 
-function Graph({ evals, ply, onSelect }) {
+function Graph({ evals, classifications, ply, onSelect }) {
   const width = 560
   const height = 136
   const margin = 12
@@ -75,11 +77,12 @@ function Graph({ evals, ply, onSelect }) {
   const points = evals.map((score) => `${x(score.ply)},${y(score)}`).join(' ')
   const area = `${x(0)},${height / 2} ${points} ${x(lastPly)},${height / 2}`
   const selected = evals.find((score) => score.ply === ply)
+  const blunders = new Set(classifications.filter(({ label }) => label === 'Blunder').map(({ ply: position }) => position))
 
   return (
-    <section className="card task3-chart">
+    <section className="task3-chart">
       <header className="task3-panel-heading">
-        <h2>Evaluation</h2>
+        <h2><StudyIcon name="analysis" size={17} /> Position evaluation</h2>
         <span className="task3-score" aria-live="polite">{scoreLabel(selected)}</span>
       </header>
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true"
@@ -94,6 +97,9 @@ function Graph({ evals, ply, onSelect }) {
         <line x1={margin} x2={width - margin} y1={height / 2} y2={height / 2} className="task3-chart-baseline" />
         <line x1={x(ply)} x2={x(ply)} y1={margin} y2={height - margin} className="task3-chart-cursor" />
         <polyline points={points} vectorEffect="non-scaling-stroke" className="task3-chart-line" />
+        {evals.filter(({ ply: position }) => blunders.has(position)).map((score) => (
+          <circle key={score.ply} className="task3-chart-blunder" cx={x(score.ply)} cy={y(score)} r="3.5" />
+        ))}
         {selected && <circle cx={x(ply)} cy={y(selected)} r="4" className="task3-chart-point" />}
       </svg>
       <label className="task3-chart-slider">
@@ -147,7 +153,9 @@ function MoveList({ moves, evaluations, ply, onSelect, filter, setFilter }) {
             <button type="button" aria-current={ply === number ? 'step' : undefined} onClick={() => onSelect(number)}>
               <span className="task3-muted">{moveNumber(number)}</span>
               <strong>{move.san}</strong>
-              {grade && <span className="task3-grade" data-grade={grade}>{grade}</span>}
+              {grade && <span className="task3-grade" data-grade={grade}>
+                {gradeIcon[grade] && <StudyIcon name={gradeIcon[grade]} size={13} />}{grade}
+              </span>}
             </button>
           </li>
           ))}
@@ -167,14 +175,14 @@ function Explain({ ply, move, explanation, onExplain, steps, variation, onVariat
   return (
     <div className="task3-explanation">
       <header className="task3-panel-heading">
-        <h3>Coach · {move.san}</h3>
+        <h3><StudyIcon name="idea" size={18} /> Coach · {move.san}</h3>
         <button type="button" className="btn" onClick={onExplain} disabled={explanation?.loading}>
           {explanation?.loading ? 'Explaining…' : explanation?.error ? 'Retry explanation' : 'Explain this move'}
         </button>
       </header>
       {explanation?.error && <p className="form-error" role="alert">{explanation.error}</p>}
       {answer && (
-        <div role="status">
+        <div role="status" className="task3-coach-answer">
           <p>{answer.source === 'engine' && mate ? `${mate} after ${move.san}.${context}` : answer.explanation}</p>
           {facts?.evalBefore && facts?.evalAfter && (
             <dl className="task3-coach-comparison">
@@ -185,7 +193,7 @@ function Explain({ ply, move, explanation, onExplain, steps, variation, onVariat
         </div>
       )}
       <VariationPanel steps={steps} position={variation} onSelect={onVariation} onClose={leaveVariation} />
-      {!explanation && <p className="task3-muted">See the engine’s reasoning for ply {ply}.</p>}
+      {!explanation && <p className="task3-muted">See why {move.san} works and what Stockfish recommends.</p>}
     </div>
   )
 }
@@ -208,8 +216,22 @@ function ReviewBody({ id, initialPly }) {
   const { review, error: analysisError } = useReviewAnalysis(id, Boolean(game && reviewable(game)), revision)
   const limit = game?.moves.length ?? 0
   const ply = clamp(playbackPly, 0, limit)
-  const variationSteps = useVariation(explanations[ply]?.data?.facts)
+  const played = game?.moves[ply - 1]
+  const facts = explanations[ply]?.data?.facts
+  const evalBefore = review?.evals?.find((score) => score.ply === ply - 1)
+  const startFen = game?.moves[ply - 2]?.fen ?? game?.initialFen
+  const cachedLine = useMemo(() => {
+    if (!played || !evalBefore?.bestUci || !startFen) return null
+    const moves = evalBefore.pv?.[0] === evalBefore.bestUci ? evalBefore.pv : [evalBefore.bestUci]
+    return { fenBefore: startFen, pv: moves }
+  }, [evalBefore, played, startFen])
+  const variationSteps = useVariation(facts?.pv?.length ? facts : cachedLine)
   const alternate = variation === null ? null : variationSteps[variation]
+  const mode = variation === null ? 'recorded' : `line:${ply}`
+  const position = variation ?? ply
+  const previous = useRef({ mode, position })
+  const animatePosition = previous.current.mode === mode && Math.abs(previous.current.position - position) === 1
+  useLayoutEffect(() => { previous.current = { mode, position } }, [mode, position])
 
   useEffect(() => {
     let disposed = false
@@ -229,14 +251,16 @@ function ReviewBody({ id, initialPly }) {
         setVariation(null)
         return
       }
-      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
       event.preventDefault()
       setPlaying(false)
+      const next = (current, last) => event.key === 'Home' ? 0 : event.key === 'End' ? last :
+        clamp(current + (event.key === 'ArrowLeft' ? -1 : 1), 0, last)
       if (variation !== null) {
-        setVariation(clamp(variation + (event.key === 'ArrowLeft' ? -1 : 1), 0, variationSteps.length - 1))
+        setVariation(next(variation, variationSteps.length - 1))
         return
       }
-      setPly((current) => clamp(clamp(current, 0, limit) + (event.key === 'ArrowLeft' ? -1 : 1), 0, limit))
+      setPly((current) => next(clamp(current, 0, limit), limit))
     }
     window.addEventListener('keydown', navigate)
     return () => window.removeEventListener('keydown', navigate)
@@ -316,12 +340,15 @@ function ReviewBody({ id, initialPly }) {
   const advantage = orientation === 'white' ? whiteAdvantage : 100 - whiteAdvantage
 
   return (
-    <div className="task3-page">
-      <header className="task3-heading">
-        <h1>Game review</h1>
-        <p>{game.white.username} vs {game.black.username} · {game.timeControl.label} · {game.status === 'VOIDED' ? 'Voided' : game.result}</p>
-      </header>
-      <div className="task3-arena">
+    <div className="task3-page task3-review-workspace">
+      <StudyHeader icon="analysis" title="Analysis room"
+        context={`${game.white.username} vs ${game.black.username} · ${game.timeControl.label}`}>
+        <div className="task3-match-record">
+          <span>{game.status === 'VOIDED' ? 'Voided' : game.rated ? 'Rated' : 'Unrated'}</span>
+          <strong>{game.result}</strong>
+        </div>
+      </StudyHeader>
+      <div className="task3-arena task3-review-layout">
         <section className="task3-play-column task3-review-board-region" ref={boardRegion} tabIndex={-1}
           aria-label="Review board and position controls">
           {alternate && (
@@ -334,11 +361,12 @@ function ReviewBody({ id, initialPly }) {
             {!alternate && (
               <div className="task3-eval-bar" data-side={orientation} title={scoreLabel(selectedScore)} role="img"
                 aria-label={selectedScore ? `Position evaluation: ${scoreLabel(selectedScore)}` : 'Analysis unavailable'}>
-                <div style={{ height: `${advantage}%` }} />
+                <div style={{ '--task3-advantage': `${advantage}%` }} />
               </div>
             )}
             <div className="task3-board">
-              <ChessBoard fen={fen} orientation={orientation} readOnly lastMove={alternate ? alternate.highlight : highlight} />
+              <ChessBoard fen={fen} orientation={orientation} readOnly lastMove={alternate ? alternate.highlight : highlight}
+                animationKey={`${game.id}:${mode}`} animate={animatePosition} />
             </div>
           </div>
           {alternate ? (
@@ -351,15 +379,22 @@ function ReviewBody({ id, initialPly }) {
             </div>
           ) : (
             <div className="task3-replay-actions" aria-label="Board navigation">
-              <button className="btn" type="button" disabled={ply === 0} onClick={() => choose(0)}>Start</button>
-              <button className="btn" type="button" disabled={ply === 0} onClick={() => choose(ply - 1)}>Previous</button>
+              <button className="btn" type="button" aria-label="First position" title="First position" disabled={ply === 0}
+                onClick={() => choose(0)}><StudyIcon name="start" size={18} /></button>
+              <button className="btn" type="button" aria-label="Previous move" title="Previous move" disabled={ply === 0}
+                onClick={() => choose(ply - 1)}><StudyIcon name="previous" size={18} /></button>
               <button className="btn" type="button" disabled={limit === 0} aria-pressed={playing} onClick={() => {
                 if (playing) return setPlaying(false)
                 if (ply === limit) setPly(0)
                 setPlaying(true)
-              }}>{playing ? 'Pause' : 'Play'}</button>
-              <button className="btn" type="button" disabled={ply === limit} onClick={() => choose(ply + 1)}>Next</button>
-              <button className="btn" type="button" disabled={ply === limit} onClick={() => choose(limit)}>End</button>
+              }} aria-label={playing ? 'Pause replay' : 'Play replay'} title={playing ? 'Pause replay' : 'Play replay'}>
+                <StudyIcon name={playing ? 'pause' : 'play'} size={17} />
+              </button>
+              <button className="btn" type="button" aria-label="Next move" title="Next move" disabled={ply === limit}
+                onClick={() => choose(ply + 1)}><StudyIcon name="chevron" size={18} /></button>
+              <button className="btn" type="button" aria-label="Last position" title="Last position" disabled={ply === limit}
+                onClick={() => choose(limit)}><StudyIcon name="end" size={18} /></button>
+              <span className="task3-replay-count">{ply} / {limit}</span>
             </div>
           )}
           <div className="task3-review-tools">
@@ -378,14 +413,29 @@ function ReviewBody({ id, initialPly }) {
             <input className="task3-share-link" aria-label="Position link" readOnly value={share.url}
               onFocus={(event) => event.target.select()} />
           )}
-          {ready && review.evals.length > 0 && <Graph evals={review.evals} ply={ply} onSelect={choose} />}
+          {ready && review.evals.length > 0 && <Graph evals={review.evals}
+            classifications={review.classifications} ply={ply} onSelect={choose} />}
         </section>
-        <section className="card task3-side">
+        <section className="card task3-side task3-review-panel">
           <header className="task3-panel-heading">
             <h2>Moves</h2>
             <span className="task3-score">{ply} / {limit}</span>
           </header>
           {ready && <Accuracy white={game.white} black={game.black} accuracy={review.accuracy} />}
+          {ready && move && variationSteps[1] && (
+            <div className="task3-played-comparison">
+              <button type="button" className="btn" onClick={() => setVariation(null)}
+                aria-pressed={variation === null}>
+                <span>Played</span><strong>{move.san}</strong>
+                {move.uci && <small>{move.uci.slice(0, 2)} → {move.uci.slice(2, 4)}</small>}
+              </button>
+              <button type="button" className="btn" onClick={() => jumpToVariation(1)}
+                aria-pressed={variation !== null}>
+                <span>Engine choice</span><strong>{variationSteps[1].san}</strong>
+                <small>{variationSteps[1].highlight.from} → {variationSteps[1].highlight.to}</small>
+              </button>
+            </div>
+          )}
           {!ready && (analysisError || review?.status === 'FAILED') && (
             <div className="task3-notice" role="alert">
               <p>{analysisError || 'Stockfish analysis failed.'}</p>

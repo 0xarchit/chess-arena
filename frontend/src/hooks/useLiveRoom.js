@@ -69,7 +69,8 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
       const latest = stateRef.current
       if (latest && (latest.moveNo > value.moveNo ||
         (finished.has(latest.status) && !finished.has(value.status)))) return
-      receive({ ...latest, ...value, drawOffer: value.drawOffer ?? null, receivedAt: Date.now() })
+      const snapshotVersion = (latest?.snapshotVersion ?? 0) + (latest?.fen !== value.fen ? 1 : 0)
+      receive({ ...latest, ...value, snapshotVersion, drawOffer: value.drawOffer ?? null, receivedAt: Date.now() })
       update({ connection: 'connected', error: '' })
     })
 

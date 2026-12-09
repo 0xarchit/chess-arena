@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
+import { Hourglass, Swords } from 'lucide-react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import { challengesApi } from '../api/endpoints.js'
 import { LoadingState, ErrorState } from '../components/States.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { useSession } from '../auth/SessionContext.jsx'
+import '../styles/career.css'
 
 /**
  * Invitation acceptance page (`/join/:token`). Handles the expired-link
@@ -50,7 +52,8 @@ export default function JoinChallenge() {
 
   if (state.status === 'needAuth') {
     return (
-      <div className="card join-card">
+      <div className="career-panel join-card">
+        <div className="join-icon"><Swords aria-hidden="true" /></div>
         <h1>Accept the challenge</h1>
         <p>Sign in to accept this invitation and start the game.</p>
         <Link className="btn primary" to="/login" state={{ from: `/join/${token}` }}>
@@ -62,8 +65,8 @@ export default function JoinChallenge() {
 
   if (state.status === 'expired') {
     return (
-      <div className="card join-card">
-        <div className="join-icon" aria-hidden="true">⌛</div>
+      <div className="career-panel join-card">
+        <div className="join-icon"><Hourglass aria-hidden="true" /></div>
         <h1>This invitation expired</h1>
         <p>
           Challenge links are valid for 15 minutes. Ask your friend for a

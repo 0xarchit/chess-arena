@@ -1,36 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Chess } from 'chess.js'
 import { createLocalEngine } from 'online-chess-arena-localai'
 import { aiApi } from '../api/task3.js'
 import { useSession } from '../auth/SessionContext.jsx'
 import ChessBoard from '../components/ChessBoard.jsx'
 import PuzzlePractice from '../components/task3/PuzzlePractice.jsx'
+import { RivalPortrait, rivalProfiles, StudyHeader, StudyIcon } from '../components/task3/StudyIdentity.jsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/States.jsx'
+import { playChessSound } from '../hooks/chessSounds.js'
 import '../styles/task3.css'
 
-const INITIAL = new Chess().fen()
 const CONTROLS = [
   ['1+0', 'Bullet'], ['3+2', 'Blitz'],
   ['5+0', 'Blitz'], ['10+0', 'Rapid'],
 ]
 const COLOURS = [['w', 'White'], ['random', 'Random'], ['b', 'Black']]
-const LEVELS = ['Beginner', 'Casual', 'Club', 'Intermediate', 'Advanced', 'Expert', 'Master', 'Maximum']
-const LEVEL_INFO = [
-  'Room to experiment with moves and learn which pieces to develop.',
-  'Practise a clean opening against a more active opponent.',
-  'Expect direct threats and simple tactics.',
-  'Check for tactics before committing to a plan.',
-  'Practise defending threats and converting small advantages.',
-  'A demanding opponent for longer calculation practice.',
-  'Look several moves ahead and expect accurate replies.',
-  'The strongest setting available in the browser.',
-]
 const defaultSetup = { level: 4, colour: 'random', timeControl: '5+0' }
 const opposite = (side) => side === 'w' ? 'b' : 'w'
 const finished = (game) => game.status !== 'ACTIVE'
 const labelColour = (side) => side === 'w' ? 'White' : 'Black'
 const workerUrl = `${import.meta.env.BASE_URL}stockfish/stockfish.js`
+const reasons = {
+  CHECKMATE: 'Checkmate',
+  STALEMATE: 'Stalemate',
+  REPETITION: 'Threefold repetition',
+  FIFTY_MOVE: 'Fifty-move rule',
+  INSUFFICIENT: 'Insufficient material',
+  TIMEOUT: 'Time expired',
+  ABORT: 'Game aborted',
+  RESIGN: 'Resignation',
+}
 
 function lastMove(move) {
   if (!move?.uci) return undefined
@@ -42,7 +41,7 @@ function readSetup(playerId) {
     const saved = JSON.parse(localStorage.getItem(`arena:ai-setup:${playerId}`) ?? 'null')
     if (!saved) return defaultSetup
     return {
-      level: Number.isInteger(saved.level) && LEVELS[saved.level - 1] ? saved.level : defaultSetup.level,
+      level: Number.isInteger(saved.level) && rivalProfiles[saved.level - 1] ? saved.level : defaultSetup.level,
       colour: COLOURS.some(([value]) => saved.colour === value) ? saved.colour : defaultSetup.colour,
       timeControl: CONTROLS.some(([value]) => saved.timeControl === value) ? saved.timeControl : defaultSetup.timeControl,
     }
@@ -54,6 +53,7 @@ function readSetup(playerId) {
 function Setup({ playerId, onStart }) {
   const [setup, setSetup] = useState(() => readSetup(playerId))
   const { level, colour, timeControl } = setup
+  const rival = rivalProfiles[level - 1]
   const choose = (field, value) => setSetup((current) => ({ ...current, [field]: value }))
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -80,7 +80,10 @@ function Setup({ playerId, onStart }) {
     setError('')
     try {
       const game = await aiApi.create(setup)
-      if (active.current) onStart(game.id)
+      if (active.current) {
+        playChessSound('start')
+        onStart(game.id)
+      }
     } catch (err) {
       if (active.current) setError(err.message)
     } finally {
@@ -90,21 +93,34 @@ function Setup({ playerId, onStart }) {
   }
 
   return (
-    <div className="task3-arena task3-ai-setup">
-      <form className="card task3-setup" onSubmit={start} aria-labelledby="ai-setup-title" aria-busy={pending}>
-        <div className="task3-setup-heading">
-          <h2 id="ai-setup-title">Game setup</h2>
-          <span className="task3-grade">Unrated</span>
+    <form className="task3-draft" onSubmit={start} aria-busy={pending}>
+      <fieldset className="task3-field task3-rival-picker" disabled={pending}>
+        <legend>Choose your opponent</legend>
+        <div className="task3-rival-grid">
+          {rivalProfiles.map(({ name, style }, index) => (
+            <label className="task3-rival-option" key={name}>
+              <input type="radio" name="ai-level" value={index + 1} checked={level === index + 1}
+                onChange={() => choose('level', index + 1)} />
+              <span className="task3-rival-tile">
+                <RivalPortrait level={index + 1} />
+                <span>
+                  <strong>{name}</strong>
+                  <small>Level {index + 1} · {style}</small>
+                </span>
+                <span className="task3-rival-check"><StudyIcon name="check" size={16} /></span>
+              </span>
+            </label>
+          ))}
         </div>
-        <div className="task3-field">
-          <label htmlFor="ai-level">Stockfish level</label>
-          <output className="task3-value" htmlFor="ai-level">{level} · {LEVELS[level - 1]}</output>
-          <input className="task3-range" id="ai-level" type="range" min="1" max="8" value={level}
-            aria-valuetext={`Level ${level}, ${LEVELS[level - 1]}`}
-            aria-describedby="ai-level-help"
-            onChange={(event) => choose('level', Number(event.target.value))} disabled={pending} />
-          <div className="task3-range-labels" aria-hidden="true"><span>1</span><span>8</span></div>
-          <p className="task3-muted task3-field-help" id="ai-level-help">{LEVEL_INFO[level - 1]}</p>
+      </fieldset>
+      <aside className="task3-draft-config">
+        <div className="task3-selected-rival">
+          <RivalPortrait level={level} prominent />
+          <div className="task3-selected-rival-copy">
+            <span className="task3-grade">Stockfish · Level {level}</span>
+            <h2>{rival.name}</h2>
+            <p>{rival.hint}</p>
+          </div>
         </div>
         <fieldset className="task3-field" disabled={pending}>
           <legend>Play as</legend>
@@ -132,26 +148,19 @@ function Setup({ playerId, onStart }) {
           </div>
         </fieldset>
         {error && <p role="alert" className="form-error">{error}</p>}
-        <button className="btn primary block" disabled={pending} type="submit">
-          {pending ? 'Starting…' : 'Start unrated game'}
+        <button className="btn primary block task3-start-battle" disabled={pending} type="submit">
+          {pending ? 'Starting…' : 'Start battle'}<StudyIcon name="chevron" size={17} />
         </button>
-      </form>
-      <figure className="task3-ai-preview">
-        <div className="task3-board">
-          <ChessBoard fen={INITIAL} orientation={colour === 'b' ? 'black' : 'white'} readOnly />
-        </div>
-        <figcaption className="task3-preview-caption">
-          <span>{colour === 'random' ? 'Your side is chosen at the start' : `Playing as ${labelColour(colour)}`}</span>
-          <strong>{timeControl}</strong>
-        </figcaption>
-      </figure>
-    </div>
+        <p className="task3-muted">This match is unrated.</p>
+      </aside>
+    </form>
   )
 }
 
 function displayTime(ms) {
-  const seconds = Math.ceil(Math.max(0, ms) / 1000)
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  const safe = Math.max(0, ms)
+  const seconds = safe < 10000 ? Math.floor(safe / 1000) : Math.ceil(safe / 1000)
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}${safe < 10000 ? `.${Math.floor(safe / 100) % 10}` : ''}`
 }
 
 function AiClock({ game, side }) {
@@ -161,21 +170,66 @@ function AiClock({ game, side }) {
     setElapsed(0)
     if (!ticking) return
     const started = performance.now()
-    const interval = window.setInterval(() => setElapsed(performance.now() - started), 200)
+    const interval = window.setInterval(() => setElapsed(performance.now() - started), 100)
     return () => window.clearInterval(interval)
   }, [game.serverTs, ticking])
 
   const player = side === 'w' ? game.white : game.black
   const remaining = Math.max(0, game.clocks[side] - (ticking ? elapsed : 0))
+  const low = useRef(false)
+  useEffect(() => {
+    if (remaining >= 10000) low.current = false
+    if (!ticking || remaining >= 10000 || remaining === 0 || low.current || player.id === 'AI') return
+    low.current = true
+    playChessSound('low')
+  }, [player.id, remaining, ticking])
 
   return (
-    <div className={`task3-clock${ticking ? ' active' : ''}${remaining <= 10000 ? ' low' : ''}`}>
-      <span><span className={`sq sq-${side}`} aria-hidden="true" />{player.username}</span>
+    <div className={`task3-clock${ticking ? ' active' : ''}${remaining < 10000 ? ' low' : ''}`}>
+      <span className="task3-clock-identity">
+        {player.id === 'AI' && <RivalPortrait level={game.aiLevel} />}
+        <span><span className={`sq sq-${side}`} aria-hidden="true" />
+          {player.id === 'AI' ? rivalProfiles[game.aiLevel - 1]?.name ?? player.username : player.username}
+        </span>
+      </span>
       {ticking && <span className="task3-clock-turn">To move</span>}
       <time dateTime={`PT${Math.ceil(remaining / 1000)}S`} aria-label={`${labelColour(side)} time remaining`}>
         {displayTime(remaining)}
       </time>
     </div>
+  )
+}
+
+function BattleResult({ game, playerSide, onNewGame }) {
+  const dialog = useRef(null)
+  const won = (playerSide === 'w' && game.result === '1-0') || (playerSide === 'b' && game.result === '0-1')
+  const verdict = game.status === 'ABORTED' ? 'Match aborted' :
+    game.status === 'VOIDED' ? 'Match voided' :
+    game.result === '½-½' || game.result === '1/2-1/2' ? 'Draw' : won ? 'Victory' : 'Defeat'
+
+  useEffect(() => {
+    const modal = dialog.current
+    modal?.showModal()
+    return () => modal?.close()
+  }, [])
+
+  return (
+    <dialog ref={dialog} className="task3-confirm task3-battle-result" aria-labelledby="battle-outcome">
+      <div className="task3-result-art">
+        <RivalPortrait level={game.aiLevel} prominent />
+        <span className="task3-grade">Unrated · {game.timeControl.label}</span>
+      </div>
+      <div className="task3-result-copy">
+        <h2 id="battle-outcome">{verdict}</h2>
+        <p>{reasons[game.reason] ?? 'Final position'} · {rivalProfiles[game.aiLevel - 1]?.name ?? 'Stockfish'}</p>
+        <div className="task3-actions">
+          {game.status !== 'ABORTED' && <Link className="btn primary" to={`/review/${game.id}`}>Review game</Link>}
+          <button className="btn" type="button" onClick={onNewGame}>New game</button>
+          <Link className="btn ghost" to="/">Return to arena</Link>
+          <button className="btn ghost" type="button" onClick={() => dialog.current.close()}>View final board</button>
+        </div>
+      </div>
+    </dialog>
   )
 }
 
@@ -189,6 +243,7 @@ function ActiveAiGame({ id, userId, onNewGame }) {
   const alive = useRef(true)
   const engine = useRef(null)
   const inFlight = useRef(false)
+  const playedGame = useRef(false)
 
   const applySnapshot = useCallback((snapshot) => {
     if (!alive.current) return
@@ -224,18 +279,29 @@ function ActiveAiGame({ id, userId, onNewGame }) {
   }, [reload])
 
   const save = useCallback(async (submit) => {
-    if (inFlight.current) return
+    if (inFlight.current) return false
     inFlight.current = true
     setWorking(true)
     try {
       applySnapshot(await submit())
+      return true
     } catch (err) {
       if (alive.current) setProblem({ kind: 'save', message: err.message })
+      return false
     } finally {
       inFlight.current = false
       if (alive.current) setWorking(false)
     }
   }, [applySnapshot])
+
+  useEffect(() => {
+    if (!game) return
+    if (!finished(game)) playedGame.current = true
+    else if (playedGame.current) {
+      playedGame.current = false
+      playChessSound('end')
+    }
+  }, [game])
 
   const side = game?.white.id === userId ? 'w' : 'b'
   useEffect(() => {
@@ -320,15 +386,14 @@ function ActiveAiGame({ id, userId, onNewGame }) {
         <AiClock game={game} side={opposite(side)} />
         <div className="task3-board">
           <ChessBoard fen={game.fen} orientation={side === 'w' ? 'white' : 'black'}
+            optimistic enableSounds animationKey={game.id}
             lastMove={lastMove(game.moves.at(-1))} readOnly={!canMove} pendingMove={working}
-            onMove={(uci, _san, promotion) => {
-              if (!canMove) return
-              void save(() => aiApi.move(id, { uci, promotion, moveNo: game.moveNo + 1 }))
-            }} />
+            onMove={(uci, _san, promotion) => canMove ?
+              save(() => aiApi.move(id, { uci, promotion, moveNo: game.moveNo + 1 })) : false} />
         </div>
         <AiClock game={game} side={side} />
       </div>
-      <section className="card task3-side">
+      <section className="card task3-side task3-play-panel">
         <h2 aria-live="polite" aria-atomic="true">{status}</h2>
         <p className="task3-muted">
           {ended ? (game.reason ?? 'Unrated game').toLowerCase().replaceAll('_', ' ')
@@ -376,6 +441,7 @@ function ActiveAiGame({ id, userId, onNewGame }) {
           ) : <button type="button" className="btn ghost" disabled={working} onClick={() => setConfirmResign(true)}>Resign</button>}
         </div>
       </section>
+      {ended && <BattleResult game={game} playerSide={side} onNewGame={onNewGame} />}
     </div>
   )
 }
@@ -391,11 +457,9 @@ export default function AiPlay() {
   const playerId = user.id ?? user._id
 
   return (
-    <div className="task3-page">
-      <header className="task3-heading">
-        <h1>{practice ? 'Practice positions' : 'Play Stockfish'}</h1>
-        <p>{practice ? 'Find better moves from positions in your reviewed games.' : 'Practice against the browser engine in an unrated game.'}</p>
-      </header>
+    <div className="task3-page task3-ai-workspace">
+      <StudyHeader icon={practice ? 'target' : 'opponent'} title={practice ? 'Practice positions' : 'Play vs AI'}
+        context={practice ? 'Find better moves from positions in your reviewed games.' : 'Eight Stockfish opponents. Unrated games.'} />
       {!gameId && (
         <nav className="task3-section-nav" aria-label="Practice mode">
           <Link to="/ai" aria-current={practice ? undefined : 'page'}>Play Stockfish</Link>

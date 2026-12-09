@@ -1,47 +1,35 @@
+import { ArrowUpRight, Eye, Swords } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import ChessBoard from './ChessBoard.jsx'
+import { ArenaMark, PlayerAvatar } from './ArenaIdentity.jsx'
 
-/**
- * P1: live-games list with watch links + online players count, fed by
- * GET /games/live. Shown on the lobby.
- */
-export default function LiveGames({ live, onlineCount }) {
+export default function LiveGames({ live }) {
+  if (!live?.length) {
+    return (
+      <div className="arena-live-empty">
+        <ArenaMark />
+        <div><h3>The boards are quiet</h3><p>Live games will appear here as players take their seats.</p></div>
+        <a href="#quick-pair" className="btn ghost arena-icon-copy"><Swords /> Find a match</a>
+      </div>
+    )
+  }
+
   return (
-    <div className="live-wrap">
-      {onlineCount != null && (
-        <div className="online-pill" title="Players currently online">
-          <span className="online-dot" aria-hidden="true" />
-          {onlineCount} online
-        </div>
-      )}
-      {live?.length ? <ul className="live-list">
-        {live.map((g) => (
-          <li key={g.id} className="live-row">
-            <span className="live-players">
-              <span className="live-player">
-                <span className="sq sq-w" aria-hidden="true" />
-                <strong>{g.white}</strong>
-                <span className="mono">{g.whiteRating}</span>
-              </span>
-              <span className="live-vs">vs</span>
-              <span className="live-player">
-                <span className="sq sq-b" aria-hidden="true" />
-                <strong>{g.black}</strong>
-                <span className="mono">{g.blackRating}</span>
-              </span>
-            </span>
-            <span className="live-meta">
-              <span className="live-tc">{g.timeControl}</span>
-              {g.moveCount != null && <span className="live-moves">{g.moveCount} moves</span>}
-              {g.viewers != null && <span className="live-viewers" title="Spectators watching">
-                👁 {g.viewers}
-              </span>}
-            </span>
-            <Link className="btn ghost live-watch" to={`/watch/${g.id}`}>
-              Watch
-            </Link>
-          </li>
-        ))}
-      </ul> : <p className="live-empty">No live games right now.</p>}
-    </div>
+    <ul className="arena-live-list">
+      {live.map((game) => (
+        <li key={game.id} className="arena-live-game">
+          {game.fen && <div className="arena-mini-board" aria-hidden="true" inert=""><ChessBoard fen={game.fen} lastMove={game.lastMove} readOnly showCoordinates={false} animate={false} enableSounds={false} /></div>}
+          <div className="arena-live-pair">
+            <span className="arena-live-player"><PlayerAvatar name={game.white} /><strong>{game.white}</strong><span>{game.whiteRating ?? '—'}</span></span>
+            <span className="arena-live-player"><PlayerAvatar name={game.black} /><strong>{game.black}</strong><span>{game.blackRating ?? '—'}</span></span>
+          </div>
+          <div className="arena-live-details">
+            <span><span className="arena-presence" /> {game.status === 'WAITING' ? 'Waiting' : 'Live'} · {game.timeControl}</span>
+            {game.viewers != null && <span><Eye size={15} aria-hidden="true" /> {game.viewers} watching</span>}
+          </div>
+          <Link className="btn ghost arena-icon-copy" to={`/watch/${game.id}`}>Watch Game <ArrowUpRight /></Link>
+        </li>
+      ))}
+    </ul>
   )
 }

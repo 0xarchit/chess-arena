@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
-import { post } from '../api/client.js'
+import { get, post } from '../api/client.js'
+import ArenaMatchIntro from '../components/ArenaMatchIntro.jsx'
+import ChessPiece from '../components/ChessPiece.jsx'
 import { BoardTable, Connection, Countdown } from '../components/LiveMatch.jsx'
 import { MoveHistory, PlaybackBar } from '../components/MatchPlayback.jsx'
 import { BoardTools, GameLinks, useBoardSettings } from '../components/MatchTools.jsx'
 import { playbackPosition } from '../components/matchPlayback.js'
 import { ErrorState, LoadingState } from '../components/States.jsx'
 import useLiveRoom from '../hooks/useLiveRoom.js'
+import { playChessSound } from '../hooks/chessSounds.js'
 import styles from '../components/LiveMatch.module.css'
 
 const finalStatuses = ['FINISHED', 'ABORTED', 'VOIDED']
@@ -24,23 +27,52 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute:
 function GameResult({ game, retry, pending, connection, error }) {
   const dialog = useRef(null)
   const [dismissed, setDismissed] = useState(false)
+  const [finalSummary, setFinalSummary] = useState(null)
+  const prior = game.ratingBefore?.[game.colour]
   useEffect(() => {
     if (!dismissed && !dialog.current.open) dialog.current.showModal()
   }, [dismissed])
+  useEffect(() => {
+    if (!game.rated || game.status !== 'FINISHED' || Number.isFinite(prior)) return
+    const request = new AbortController()
+    get(`/games/${encodeURIComponent(game.id)}`, { auth: false, signal: request.signal })
+      .then(result => { if (!request.signal.aborted) setFinalSummary(result) })
+      .catch(() => {})
+    return () => request.abort()
+  }, [game.id, game.rated, game.status, prior])
   const canRematch = game.status !== 'VOIDED' && connection === 'connected'
   const ownId = (game.colour === 'w' ? game.white : game.black).id
   const sent = game.requestedBy?.includes(ownId)
-  const delta = game.status === 'FINISHED' ? game.ratingDelta?.[game.colour] : null
+  const delta = game.rated && game.status === 'FINISHED'
+    ? game.ratingDelta?.[game.colour] ?? finalSummary?.ratingDelta?.[game.colour] : null
+  const before = prior ?? finalSummary?.ratingBefore?.[game.colour]
   const who = game.result === '1-0' ? 'w' : game.result === '0-1' ? 'b' : null
+  const opponent = game.colour === 'w' ? game.black : game.white
+  const won = who === game.colour
   const title = game.status === 'VOIDED' ? 'Game voided'
     : game.status === 'ABORTED' ? 'Game aborted'
-      : who ? who === game.colour ? 'You won' : 'You lost' : 'Draw'
+      : who ? won ? 'Victory' : 'Defeat' : 'Draw'
   return (
     <>
       {dismissed && <button className="btn" type="button" onClick={() => setDismissed(false)}>Show result</button>}
-      <dialog ref={dialog} className={styles.dialog} aria-labelledby="live-result-title" onClose={() => setDismissed(true)}>
+      <dialog ref={dialog} className={styles.dialog} aria-labelledby="live-result-title"
+        data-victory={won} onClose={() => setDismissed(true)}>
+        <div className={styles.resultMark}><ChessPiece type={won ? 'k' : 'n'} color={game.colour} /></div>
         <h2 id="live-result-title">{title}</h2>
-        <p>{reasons[game.reason] ?? game.status}{delta != null && ` · Rating ${delta >= 0 ? '+' : ''}${delta}`}</p>
+        <p className={styles.resultLine}>{reasons[game.reason] ?? game.status}</p>
+        <p className={styles.resultOpponent}>
+          {game.result && game.result !== '*' && <strong>{game.result}</strong>}
+          <span>vs {opponent.username}</span>
+          <span>{game.rated && game.status === 'FINISHED' ? 'Rated' : 'Unrated'}</span>
+        </p>
+        {delta != null && <dl className={styles.ratingResult}>
+          {Number.isFinite(before) && (
+            <><div><dt>Previous</dt><dd>{before}</dd></div><div><dt>New rating</dt><dd>{before + delta}</dd></div></>
+          )}
+          <div data-direction={delta > 0 ? 'up' : delta < 0 ? 'down' : 'even'}>
+            <dt>Rating change</dt><dd>{delta >= 0 ? '+' : ''}{delta}</dd>
+          </div>
+        </dl>}
         {error && <p className={styles.notice} role="alert">{error}</p>}
         <div className={styles.actions}>
           {game.status === 'FINISHED' && <Link className="btn primary" to={`/review/${game.id}`}>Review game</Link>}
@@ -49,7 +81,8 @@ function GameResult({ game, retry, pending, connection, error }) {
               {sent ? 'Rematch requested' : game.requestedBy?.length ? 'Accept rematch' : 'Rematch'}
             </button>
           )}
-          <button className="btn ghost" type="button" onClick={() => dialog.current.close()}>Close</button>
+          <Link className="btn ghost" to="/">Return to Arena</Link>
+          <button className="btn ghost" type="button" onClick={() => dialog.current.close()}>View final board</button>
         </div>
       </dialog>
     </>
@@ -143,6 +176,7 @@ function Report({ opponent, game }) {
 
 function Match({ id, spectator }) {
   const navigate = useNavigate()
+  const { state: locationState } = useLocation()
   const { getSocketCredentials } = useSession()
   const token = spectator ? null : getSocketCredentials().token
   const room = useLiveRoom(id, token, spectator, gameId => navigate(`/game/${gameId}`))
@@ -151,6 +185,16 @@ function Match({ id, spectator }) {
   const [confirm, setConfirm] = useState(null)
   const [cursor, setCursor] = useState(null)
   const [settings, setSettings] = useBoardSettings()
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const soundtrack = useRef(null)
+
+  useEffect(() => {
+    if (!game || spectator) return
+    const previous = soundtrack.current
+    soundtrack.current = game.status
+    if ((!previous || previous === 'WAITING') && game.status === 'ACTIVE' && game.moveNo === 0) playChessSound('start')
+    if (previous && !finalStatuses.includes(previous) && finalStatuses.includes(game.status)) playChessSound('end')
+  }, [game, spectator])
 
   if (!game) {
     return room.error
@@ -174,6 +218,7 @@ function Match({ id, spectator }) {
 
   return (
     <div className={styles.room}>
+      {!spectator && <ArenaMatchIntro intro={locationState?.arenaIntro} game={game} />}
       <header className={styles.heading}>
         <div>
           <nav className={styles.crumbs} aria-label="Breadcrumb">
@@ -205,7 +250,7 @@ function Match({ id, spectator }) {
               <BoardTools settings={settings} setSettings={setSettings} onFlip={() => setOrientation(!flipped)} />
             </div>
             <BoardTable game={game} position={position} settings={settings} canMove={canMove}
-              pending={room.pending} move={room.move} flipped={flipped} />
+              pending={room.pending} move={room.move} flipped={flipped} animationKey={game.snapshotVersion} />
             <PlaybackBar position={position} ended={final} selectPosition={selectPosition} liveTurn={liveTurn} />
           </div>
         </div>
@@ -268,7 +313,13 @@ function Match({ id, spectator }) {
             {!spectator && final && <GameResult game={game} pending={room.pending} connection={room.connection} error={room.error}
               retry={() => room.command('game:rematch')} />}
           </section>
-          <MoveHistory moves={game.moves} position={position} selectPosition={selectPosition} />
+          <button className={styles.historyToggle} type="button" aria-expanded={historyOpen} aria-controls="match-move-history"
+            onClick={() => setHistoryOpen(open => !open)}>
+            {historyOpen ? 'Hide move history' : 'Show move history'} <span>{game.moveNo ?? 0} plies</span>
+          </button>
+          <div id="match-move-history" className={styles.historyDrawer} data-open={historyOpen}>
+            <MoveHistory moves={game.moves} position={position} selectPosition={selectPosition} />
+          </div>
           {!spectator && <Chat game={game} command={room.command} disabled={!ready} />}
           <GameLinks id={id} final={final} status={game.status} canReview={game.status === 'FINISHED'} spectator={spectator} />
           {!spectator && opponent && <Report opponent={opponent} game={game} />}

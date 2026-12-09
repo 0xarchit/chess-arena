@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom'
 import { adminApi } from '../api/task3.js'
 import { useSession } from '../auth/SessionContext.jsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/States.jsx'
+import ModerationGame from '../components/task3/ModerationGame.jsx'
+import { StudyHeader, StudyIcon } from '../components/task3/StudyIdentity.jsx'
 import useTask3Resource from '../hooks/useTask3Resource.js'
 import '../styles/task3.css'
 
 const STATS = [
-  ['onlineUsers', 'Online now'], ['liveGames', 'Live games'], ['gamesToday', 'Games today'],
-  ['users', 'Accounts'], ['openReports', 'Open reports'],
+  ['onlineUsers', 'Online now', 'target'], ['liveGames', 'Live games', 'knight'], ['gamesToday', 'Games today', 'analysis'],
+  ['users', 'Accounts', 'shield'], ['openReports', 'Open reports', 'alert'],
 ]
 const REPORT_STATUSES = [
   ['OPEN', 'Open'], ['UPHELD', 'Upheld'], ['DISMISSED', 'Dismissed'], ['', 'All reports'],
@@ -26,9 +28,9 @@ function PlatformStats({ resource }) {
   if (resource.error) return <ErrorState message={resource.error} onRetry={resource.refresh} />
   return (
     <dl className="task3-admin-stats" aria-label="Platform statistics">
-      {STATS.map(([key, name]) => (
-        <div className="card" key={key} data-open={key === 'openReports' && resource.data[key] > 0 || undefined}>
-          <dt>{name}</dt>
+      {STATS.map(([key, name, icon]) => (
+        <div key={key} data-open={key === 'openReports' && resource.data[key] > 0 || undefined}>
+          <dt><StudyIcon name={icon} size={17} /> {name}</dt>
           <dd>{resource.data[key]?.toLocaleString() ?? '—'}</dd>
         </div>
       ))}
@@ -79,6 +81,7 @@ function Confirmation({ action, saving, error, onClose, onConfirm }) {
 
 function Reports({ resource, page, setPage, status, setStatus, onReview, onVoid }) {
   const reports = resource.data?.items ?? []
+  const [evidence, setEvidence] = useState(null)
   const heading = REPORT_STATUSES.find(([value]) => value === status)?.[1] ?? 'Reports'
   return (
     <div className="task3-admin-results">
@@ -91,6 +94,7 @@ function Reports({ resource, page, setPage, status, setStatus, onReview, onVoid 
         <select id="report-status" value={status} onChange={(event) => {
           setStatus(event.target.value)
           setPage(1)
+          setEvidence(null)
         }}>
           {REPORT_STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
@@ -115,13 +119,20 @@ function Reports({ resource, page, setPage, status, setStatus, onReview, onVoid 
                   {displayDate(item.createdAt) && <time dateTime={item.createdAt}>{displayDate(item.createdAt)}</time>}
                   <p className="task3-report-reason">{item.reason}</p>
                   <div className="task3-actions">
-                    <button type="button" className="btn danger" onClick={() => onVoid(item.gameId)}>Void game</button>
+                    <button type="button" className="btn ghost" aria-expanded={evidence === item._id}
+                      aria-controls={`evidence-${item._id}`}
+                      onClick={() => setEvidence(evidence === item._id ? null : item._id)}>
+                      {evidence === item._id ? 'Hide evidence' : 'Inspect game'}
+                    </button>
                     {item.status === 'OPEN' && (
                       <>
                         <button className="btn" type="button" onClick={() => onReview(item, 'UPHELD')}>Uphold</button>
                         <button className="btn ghost" type="button" onClick={() => onReview(item, 'DISMISSED')}>Dismiss</button>
                       </>
                     )}
+                  </div>
+                  <div id={`evidence-${item._id}`} hidden={evidence !== item._id}>
+                    {evidence === item._id && <ModerationGame id={item.gameId} reportedId={item.reportedId} onVoid={onVoid} />}
                   </div>
                 </article>
               </li>
@@ -205,6 +216,8 @@ function AdminConsole() {
   const [userPage, setUserPage] = useState(1)
   const [search, setSearch] = useState('')
   const [gameId, setGameId] = useState('')
+  const [lookup, setLookup] = useState(null)
+  const [lookupVersion, setLookupVersion] = useState(0)
   const [action, setAction] = useState(null)
   const [saving, setSaving] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -271,6 +284,7 @@ function AdminConsole() {
       stats.refresh()
       reports.refresh()
       users.refresh()
+      setLookupVersion((current) => current + 1)
     } catch (error) {
       setActionError(error.message)
     } finally {
@@ -279,21 +293,17 @@ function AdminConsole() {
   }
 
   return (
-    <div className="task3-page">
-      <header className="task3-heading task3-admin-heading">
-        <div>
-          <h1>Moderation</h1>
-          <p>Review player reports and manage accounts and game outcomes.</p>
-        </div>
+    <div className="task3-page task3-moderation">
+      <StudyHeader icon="shield" title="Moderation" context="Review reports, verify game evidence and manage accounts.">
         <button type="button" className="btn ghost" onClick={stats.refresh} disabled={stats.loading}>Refresh stats</button>
-      </header>
+      </StudyHeader>
       <PlatformStats resource={stats} />
       {notice && <p className="task3-notice" role="status">{notice}</p>}
       <section className="card task3-admin-panel">
         <nav className="task3-section-nav" aria-label="Moderation section">
           <button aria-pressed={tab === 'reports'} type="button" onClick={() => setTab('reports')}>Reports</button>
           <button aria-pressed={tab === 'users'} type="button" onClick={() => setTab('users')}>Accounts</button>
-          <button aria-pressed={tab === 'games'} type="button" onClick={() => setTab('games')}>Void a game</button>
+          <button aria-pressed={tab === 'games'} type="button" onClick={() => setTab('games')}>Game lookup</button>
         </nav>
         {tab === 'reports' && <Reports resource={reports} page={reportPage} setPage={setReportPage}
           status={reportStatus} setStatus={setReportStatus} onReview={reviewReport} onVoid={voidGame} />}
@@ -301,18 +311,21 @@ function AdminConsole() {
           search={search} onSearch={setSearch} onModerate={changeUser} />}
         {tab === 'games' && (
           <div className="task3-admin-results">
-            <h2>Void a game by ID</h2>
+            <h2>Find a game</h2>
             <form className="task3-inline-form" onSubmit={(event) => {
               event.preventDefault()
-              if (objectId.test(gameId.trim())) voidGame(gameId.trim())
+              if (!objectId.test(gameId.trim())) return
+              setLookup(gameId.trim())
+              setLookupVersion((current) => current + 1)
             }}>
               <div className="field">
                 <label htmlFor="lookup-game-id">Game ID</label>
                 <input id="lookup-game-id" value={gameId} onChange={(event) => setGameId(event.target.value)}
                   placeholder="24-character game ID" autoComplete="off" maxLength={24} required />
               </div>
-              <button className="btn danger" disabled={!objectId.test(gameId.trim())} type="submit">Void game</button>
+              <button className="btn primary" disabled={!objectId.test(gameId.trim())} type="submit">Find game</button>
             </form>
+            {lookup && <ModerationGame key={`${lookup}:${lookupVersion}`} id={lookup} onVoid={voidGame} />}
           </div>
         )}
       </section>

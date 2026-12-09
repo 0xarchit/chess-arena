@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Chess } from 'chess.js'
 import { puzzlesApi } from '../../api/task3.js'
 import useTask3Resource from '../../hooks/useTask3Resource.js'
 import ChessBoard from '../ChessBoard.jsx'
 import { EmptyState, ErrorState, LoadingState } from '../States.jsx'
+import { StudyIcon } from './StudyIdentity.jsx'
 
 const puzzleKey = ({ gameId, ply }) => `${gameId}:${ply}`
 const notation = (ply) => `${Math.ceil(ply / 2)}${ply % 2 ? '.' : '…'}`
@@ -39,8 +41,12 @@ function PuzzleBoard({ puzzle, alreadySolved, onSolved, onNext, nextLabel }) {
     try {
       const response = await puzzlesApi.attempt(puzzle.gameId, puzzle.ply, uci, { signal: controller.signal })
       if (controller.signal.aborted) return
-      if (response.correct) onSolved()
-      setResult({ state: response.correct ? 'correct' : 'incorrect' })
+      if (response.correct) {
+        const board = new Chess(puzzle.fen)
+        const move = board.move(uci)
+        setResult({ state: 'correct', fen: board.fen(), highlight: { from: move.from, to: move.to } })
+        onSolved()
+      } else setResult({ state: 'incorrect' })
     } catch (error) {
       if (!controller.signal.aborted) setResult({ state: 'error', message: error.message, uci })
     } finally {
@@ -60,12 +66,16 @@ function PuzzleBoard({ puzzle, alreadySolved, onSolved, onNext, nextLabel }) {
             {puzzle.colour === 'w' ? 'White' : 'Black'} to move · Position {notation(puzzle.ply)}
           </p>
         </div>
-        <Link className="btn ghost" to={`/review/${puzzle.gameId}?ply=${puzzle.ply}`}>Review source game</Link>
+        <Link className="btn ghost task3-source-link" to={`/review/${puzzle.gameId}?ply=${puzzle.ply}`}>
+          <StudyIcon name="analysis" size={16} /> Review source game
+        </Link>
       </header>
       <div className="task3-board">
         <ChessBoard
-          fen={puzzle.fen}
+          fen={result?.fen ?? puzzle.fen}
           orientation={puzzle.colour === 'w' ? 'white' : 'black'}
+          lastMove={result?.highlight}
+          enableSounds
           readOnly={solved || saving}
           onMove={attempt}
           pendingMove={saving}
@@ -73,7 +83,7 @@ function PuzzleBoard({ puzzle, alreadySolved, onSolved, onNext, nextLabel }) {
       </div>
       <div className="task3-practice-feedback" aria-live="polite" aria-atomic="true">
         {saving && <p>Checking your move…</p>}
-        {solved && <p className="task3-positive">Solved. You found the engine’s move.</p>}
+        {solved && <p className="task3-positive"><StudyIcon name="check" size={18} /> Solved. You found the engine’s move.</p>}
         {result?.state === 'incorrect' && <p>Try another move from the same position.</p>}
         {result?.state === 'error' && (
           <div className="task3-notice">

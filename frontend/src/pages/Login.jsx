@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { USE_MOCK } from '../api/client.js'
+import ArenaAuth from '../components/ArenaAuth.jsx'
 
 export default function Login() {
   const { login } = useSession()
@@ -42,24 +43,21 @@ export default function Login() {
   }
 
   return (
-    <div className="auth-wrapper">
-      <div className="auth-logo">
-        <span className="mark" aria-hidden="true" />
-        <strong style={{ fontSize: '1.1rem' }}>Chess Arena</strong>
-      </div>
-      <h1 className="page-title" style={{ textAlign: 'center' }}>Sign in</h1>
+    <ArenaAuth title="Sign in" description="Your next match is waiting." related={<>New here? <Link to="/signup" state={location.state}>Create an account</Link></>}>
       {apiError && <div className="form-error" role="alert">{apiError}</div>}
-      <form className="card" onSubmit={onSubmit} noValidate>
+      <form className="arena-auth-form" onSubmit={onSubmit} noValidate>
         <div className="field">
           <label htmlFor="login-email">{USE_MOCK ? 'Username or email' : 'Email'}</label>
           <input
             id="login-email"
             type={USE_MOCK ? 'text' : 'email'}
             autoComplete="username"
+            aria-invalid={Boolean(fieldErrors.email)}
+            aria-describedby={fieldErrors.email ? 'login-email-error' : undefined}
             value={form.email}
             onChange={set('email')}
           />
-          <span className="error">{fieldErrors.email || ''}</span>
+          {fieldErrors.email && <span id="login-email-error" className="error">{fieldErrors.email}</span>}
         </div>
         <div className="field">
           <label htmlFor="login-password">Password</label>
@@ -68,6 +66,8 @@ export default function Login() {
               id="login-password"
               type={show ? 'text' : 'password'}
               autoComplete="current-password"
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? 'login-password-error' : undefined}
               value={form.password}
               onChange={set('password')}
             />
@@ -80,19 +80,13 @@ export default function Login() {
               {show ? 'Hide' : 'Show'}
             </button>
           </div>
-          <span className="error">{fieldErrors.password || ''}</span>
+          {fieldErrors.password && <span id="login-password-error" className="error">{fieldErrors.password}</span>}
         </div>
         <button className="btn primary block" disabled={pending} type="submit">
           {pending ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
-      <p style={{ textAlign: 'center', marginTop: '1rem' }}>
-        New here? <Link to="/signup">Create an account</Link>
-      </p>
-      {USE_MOCK && <p style={{ textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.85rem' }}>
-        Demo account: <code>riya</code> / <code>Demo@1234</code> (any of the 8 seeded
-        names works)
-      </p>}
-    </div>
+      {USE_MOCK && <p className="arena-auth-related">Local demo account <code>riya</code> / <code>Demo@1234</code></p>}
+    </ArenaAuth>
   )
 }
