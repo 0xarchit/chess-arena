@@ -1,0 +1,228 @@
+import { Server } from 'socket.io';
+import { z } from 'zod';
+import { ArenaError, errorPayload, moveInput, objectId, timeControl } from './http.js';
+import { Chat } from './db.js';
+import { forbidden } from './auth.js';
+import { claimDelayMs, gameView, playerViews, snapshot } from './games.js';
+import { controls, opposite, playerAt, sideOf } from './chess.js';
+import { createQueue } from './matchmaking.js';
+
+const room = id => `game:${id}`;
+const participantRoom = id => `participants:${id}`;
+const watchingRoom = id => `watchers:${id}`;
+const userRoom = id => `user:${id}`;
+const sessionRoom = id => `session:${id}`;
+const gameInput = z.object({ gameId: objectId });
+const queueInput = z.object({ timeControl, rated: z.boolean().default(true) });
+const chatInput = gameInput.extend({ text: z.string().trim().min(1).max(300) });
+const chatToggle = gameInput.extend({ disabled: z.boolean() });
+const profanity = /\b(?:fuck(?:ing|er)?|shit|bitch(?:es)?|asshole(?:s)?)\b/gi;
+const html = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const cleanChat = text => text.replace(profanity, word => '*'.repeat(word.length)).replace(/[&<>"']/g, char => html[char]);
+
+export function createRealtime(server, config) {
+  const io = new Server(server, {
+    cors: { origin: config.origins },
+    allowRequest: (req, callback) => callback(null, !req.headers.origin || config.origins.includes(req.headers.origin)),
+    maxHttpBufferSize: 16 * 1024,
+  });
+  const notifyUser = (id, event, data) => io.to(userRoom(id)).emit(event, data);
+  const disconnectUser = id => io.in(userRoom(id)).disconnectSockets(true);
+  const disconnectSession = id => io.in(sessionRoom(id)).disconnectSockets(true);
+  const viewers = id => io.sockets.adapter.rooms.get(watchingRoom(id))?.size ?? 0;
+  const online = () => [...io.sockets.adapter.rooms.keys()].filter(key => key.startsWith('user:')).length;
+
+  async function publish({ game, moved, ended, started, offered, declined, voided, rematchRequested, rematch }) {
+    if (game.mode === 'AI') return;
+    const output = io.to(room(game.id));
+    if (started) {
+      const players = await playerViews([game]);
+      for (const side of ['w', 'b']) notifyUser(playerAt(game, side), 'game:state', gameView(game, players, playerAt(game, side)));
+      io.to(watchingRoom(game.id)).emit('game:state', gameView(game, players));
+    }
+    if (moved) {
+      const move = game.moves.at(-1);
+      output.emit('game:moved', {
+        gameId: game.id, ...move.toObject(), turn: game.turn, moveNo: game.moves.length,
+        clocks: { w: game.clocks.wMs, b: game.clocks.bMs }, serverTs: +move.at,
+        deadlineAt: game.deadlineAt, clockRunning: game.status === 'ACTIVE', drawOffer: game.drawOffer ?? null,
+      });
+    }
+    if (ended || voided) output.emit('game:over', {
+      gameId: game.id, status: game.status, result: game.result, reason: game.endReason,
+      clocks: { w: game.clocks.wMs, b: game.clocks.bMs },
+      ratingDelta: game.rated && game.status === 'FINISHED' ? game.ratingDelta : null, serverTs: Date.now(),
+    });
+    if (offered) io.to(participantRoom(game.id)).emit('game:draw-offer', { gameId: game.id, colour: game.drawOffer });
+    if (declined) io.to(participantRoom(game.id)).emit('game:draw-decline', { gameId: game.id });
+    if (rematchRequested) io.to(participantRoom(game.id)).emit('game:rematch', { gameId: game.id, requestedBy: game.rematch });
+    if (rematch) {
+      for (const side of ['w', 'b']) notifyUser(playerAt(rematch, side), 'match:found', {
+        gameId: rematch.id, colour: side, rematchOf: game.id,
+      });
+    }
+  }
+
+  function bind(auth, games) {
+    const queue = createQueue(games, (id, event, data) => io.to(id).emit(event, data));
+    io.use(async (socket, next) => {
+      const token = socket.handshake.auth?.token ?? socket.handshake.auth?.accessToken;
+      if (token === undefined) return next();
+      try {
+        const identity = await auth.identify(token);
+        socket.data.identity = identity;
+        next();
+      } catch (error) {
+        const payload = errorPayload(error);
+        next(Object.assign(new Error(payload.message), { data: payload }));
+      }
+    });
+    io.on('connection', socket => {
+      const identity = socket.data.identity;
+      const userId = identity?.user.id;
+      if (identity) socket.join([userRoom(userId), sessionRoom(identity.sessionId)]);
+      const watches = new Set();
+      const memberships = new Set();
+      const rate = new Map();
+
+      function handle(event, schema, fn, { role = 'PLAYER', max = 10 } = {}) {
+        socket.on(event, async (body, ack) => {
+          const respond = typeof ack === 'function' ? ack : () => {};
+          try {
+            const now = Date.now();
+            const recent = (rate.get(event) ?? []).filter(at => now - at < 1000);
+            if (recent.length >= max) throw new ArenaError(429, 'RATE_LIMITED', 'Slow down and try again.');
+            rate.set(event, [...recent, now]);
+            const input = schema.parse(body ?? {});
+            let user;
+            if (role) {
+              if (!identity) throw new ArenaError(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+              ({ user } = await auth.identify(identity.token));
+              if (user.role !== role) throw forbidden();
+            }
+            respond({ success: true, data: await fn(input, user) });
+          } catch (error) {
+            const payload = errorPayload(error);
+            socket.emit('game:error', { ...payload, event, gameId: body?.gameId });
+            respond({ success: false, error: payload });
+            if (identity && ['ACCOUNT_BANNED', 'UNAUTHENTICATED'].includes(payload.code)) socket.disconnect(true);
+          }
+        });
+      }
+
+      handle('queue:join', queueInput, ({ timeControl: label, rated }, user) => queue.join({
+        userId, username: user.username, rating: user.ratings[controls[label].category], timeControl: label, rated,
+      }, socket.id), { max: 3 });
+      handle('queue:leave', z.object({}), () => queue.leave(userId, socket.id), { max: 3 });
+
+      function memberPresence(gameId, connected, since = null) {
+        socket.to(participantRoom(gameId)).except(userRoom(userId)).emit('opponent:status', {
+          gameId, connected, since, claimAt: since ? since + claimDelayMs : null,
+        });
+      }
+
+      handle('game:join', gameInput, async ({ gameId }) => {
+        const game = await games.load(gameId);
+        const side = games.requireMember(game, userId);
+        const playerAlreadyHere = (await io.in(participantRoom(gameId)).fetchSockets()).some(peer => peer.rooms.has(userRoom(userId)));
+        if (!memberships.has(gameId) && memberships.size >= 20) {
+          throw new ArenaError(429, 'ROOM_LIMIT', 'Leave another game room before joining.');
+        }
+        if (watches.delete(gameId)) {
+          await socket.leave(watchingRoom(gameId));
+          io.to(room(gameId)).emit('watch:viewers', { gameId, viewers: viewers(gameId) });
+        }
+        await socket.join([room(gameId), participantRoom(gameId)]);
+        memberships.add(gameId);
+        const current = await games.join(gameId, userId);
+        const peers = await io.in(participantRoom(gameId)).fetchSockets();
+        const state = await snapshot(current, userId);
+        state.opponentConnected = peers.some(peer => peer.rooms.has(userRoom(playerAt(current, opposite(side)))));
+        socket.emit('game:state', state);
+        if (!playerAlreadyHere) memberPresence(gameId, true);
+        return { gameId };
+      }, { max: 3 });
+
+      async function leave(gameId) {
+        await socket.leave(room(gameId));
+        await socket.leave(watchingRoom(gameId));
+        await socket.leave(participantRoom(gameId));
+        if (watches.delete(gameId)) io.to(room(gameId)).emit('watch:viewers', { gameId, viewers: viewers(gameId) });
+        if (memberships.delete(gameId)) {
+          const absent = async () => !(await io.in(participantRoom(gameId)).fetchSockets())
+            .some(peer => peer.rooms.has(userRoom(userId)));
+          if (await absent()) {
+            const game = await games.disconnect(gameId, userId, absent);
+            if (await absent()) {
+              const since = game.disconnectedAt[sideOf(game, userId)];
+              memberPresence(gameId, false, since ? +since : null);
+            }
+          }
+        }
+      }
+      handle('game:leave', gameInput, ({ gameId }) => leave(gameId), { role: null });
+      handle('watch:join', gameInput, async ({ gameId }) => {
+        const game = await games.load(gameId);
+        if (game.mode === 'AI') throw forbidden();
+        if (memberships.has(gameId)) throw forbidden();
+        if (!watches.has(gameId) && watches.size >= 20) throw new ArenaError(429, 'ROOM_LIMIT', 'Leave another watch room first.');
+        await socket.join([room(gameId), watchingRoom(gameId)]);
+        watches.add(gameId);
+        const live = await games.load(gameId);
+        socket.emit('game:state', { ...(await snapshot(live)), viewers: viewers(gameId) });
+        io.to(room(gameId)).emit('watch:viewers', { gameId, viewers: viewers(gameId) });
+        return { gameId };
+      }, { role: null, max: 3 });
+      handle('watch:leave', gameInput, ({ gameId }) => watches.has(gameId) ? leave(gameId) : null, { role: null });
+
+      handle('game:move', gameInput.extend(moveInput.shape), async ({ gameId, ...input }) => {
+        const game = await games.move(gameId, userId, input);
+        return { moveNo: game.moves.length };
+      });
+      for (const action of ['resign', 'abort', 'draw-offer', 'draw-accept', 'draw-decline']) {
+        handle(`game:${action}`, gameInput, async ({ gameId }) => ({
+          status: (await games.action(gameId, userId, action)).status,
+        }), { max: 3 });
+      }
+      handle('game:claim-win', gameInput, async ({ gameId }) => {
+        if (!memberships.has(gameId)) throw forbidden();
+        const game = await games.load(gameId);
+        const side = games.requireMember(game, userId);
+        const opponent = playerAt(game, opposite(side));
+        const absent = async () => !(await io.in(participantRoom(gameId)).fetchSockets())
+          .some(peer => peer.rooms.has(userRoom(opponent)));
+        const finished = await games.action(gameId, userId, 'claim-win', false, absent);
+        return { status: finished.status };
+      }, { max: 3 });
+      handle('game:rematch', gameInput, async ({ gameId }) => ({
+        gameId: (await games.requestRematch(gameId, userId)).rematchGameId ?? null,
+      }), { max: 3 });
+
+      handle('chat:message', chatInput, async ({ gameId, text }, user) => {
+        const game = await games.load(gameId);
+        if (!sideOf(game, userId) || game.mode === 'AI') throw forbidden();
+        if (game.chatDisabled || game.status !== 'ACTIVE') throw new ArenaError(409, 'CHAT_UNAVAILABLE', 'Chat is unavailable.');
+        const message = { userId, username: user.username, text: cleanChat(text), at: new Date() };
+        const saved = await Chat.create({ ...message, gameId });
+        const payload = { gameId, _id: saved.id, ...message };
+        io.to(participantRoom(gameId)).emit('chat:message', payload);
+        return payload;
+      }, { max: 2 });
+      handle('chat:toggle', chatToggle, async ({ gameId, disabled }) => {
+        const game = await games.load(gameId);
+        games.requireMember(game, userId);
+        await game.constructor.updateOne({ _id: gameId }, { $set: { chatDisabled: disabled }, $inc: { __v: 1 } });
+        io.to(participantRoom(gameId)).emit('chat:toggle', { gameId, disabled });
+        return { disabled };
+      }, { max: 2 });
+
+      socket.on('disconnect', () => {
+        if (identity) queue.leave(userId, socket.id, true).catch(console.error);
+        for (const gameId of new Set([...watches, ...memberships])) leave(gameId).catch(console.error);
+      });
+    });
+    return queue;
+  }
+
+  return { io, bind, publish, online, notifyUser, disconnectUser, disconnectSession };
+}
