@@ -89,7 +89,9 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const gameId = match.gameId;
   assert.notEqual(match.colour, (await bMatch).colour);
   await emit(a, 'game:join', { gameId });
+  const activated = event(a, 'game:state', state => state.id === gameId && state.status === 'ACTIVE');
   await emit(b, 'game:join', { gameId });
+  assert.deepEqual((await activated).chat, []);
   assert.ok((await emit(spectator, 'watch:join', { gameId })).success);
   assert.equal((await emit(spectator, 'game:move', { gameId, uci: 'e2e4', moveNo: 1 })).error.code, 'UNAUTHENTICATED');
   const white = match.colour === 'w' ? a : b;
@@ -108,7 +110,12 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   b = await connect(bob.accessToken);
   const restored = event(b, 'game:state', state => state.id === gameId);
   await emit(b, 'game:join', { gameId });
-  assert.equal((await restored).chat[0].text, '&lt;b&gt;****&lt;/b&gt;');
+  const rejoined = await restored;
+  assert.equal(rejoined.chat[0].text, '&lt;b&gt;****&lt;/b&gt;');
+  assert.equal(rejoined.fen, (await firstMove).fen);
+  assert.deepEqual(rejoined.moves.map(move => move.san), ['e4']);
+  assert.equal(rejoined.clocks.w, 182000);
+  assert.ok(rejoined.clocks.b < 180000);
   const over = event(a, 'game:over');
   assert.ok((await emit(b, 'game:resign', { gameId })).success);
   assert.equal((await over).reason, 'RESIGN');

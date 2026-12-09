@@ -65,7 +65,7 @@ export function createGameService(config, publish) {
     return game.save({ session });
   }
 
-  async function change(gameId, update) {
+  async function change(gameId, update, afterCommit) {
     return serial(gameId, async () => {
       const result = await mongoose.connection.transaction(async session => {
         const game = await load(gameId, session);
@@ -73,8 +73,13 @@ export function createGameService(config, publish) {
       });
       if (result.changed) await publish(result);
       if (result.error) throw result.error;
+      if (afterCommit) await afterCommit(result.game);
       return result.game;
     });
+  }
+
+  function withCurrentGame(gameId, receive) {
+    return serial(gameId, async () => receive(await load(gameId)));
   }
 
   async function expireIfDue(game, session, now) {
@@ -90,7 +95,7 @@ export function createGameService(config, publish) {
     return side;
   }
 
-  async function join(gameId, userId) {
+  async function join(gameId, userId, afterJoin) {
     return change(gameId, async (game, session, now) => {
       const side = requireMember(game, userId);
       const expired = await expireIfDue(game, session, now);
@@ -108,7 +113,7 @@ export function createGameService(config, publish) {
       }
       await game.save({ session });
       return { game, changed: started, started };
-    });
+    }, afterJoin);
   }
 
   async function disconnect(gameId, userId, stillAbsent) {
@@ -242,7 +247,7 @@ export function createGameService(config, publish) {
     for (const result of results) if (result.status === 'rejected') console.error(result.reason);
   }
 
-  return { create, load, join, disconnect, move, action, requestRematch, voidGame, expireDue, requireMember };
+  return { create, load, withCurrentGame, join, disconnect, move, action, requestRematch, voidGame, expireDue, requireMember };
 }
 
 export async function playerViews(games) {
