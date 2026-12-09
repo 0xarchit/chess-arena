@@ -63,3 +63,10 @@ test('position jumps snap and captures distinguish an attacker from its target',
     .find(piece => piece.square === 'd5').id, 'e4')
   assert.equal(chessTransition(start, next), null)
 })
+
+test('authoritative board resets work with animation disabled', () => {
+  const { before, after } = frame(undefined, 'e4')
+  const pieces = reconcilePieces(place(after), pieceList(before), false, () => 'restored')
+  assert.equal(pieces.find(piece => piece.square === 'e2').id, 'restored')
+  assert.equal(pieces.find(piece => piece.square === 'a1').id, 'a1')
+})

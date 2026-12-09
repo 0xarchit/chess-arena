@@ -55,7 +55,7 @@ export function layerPosition(square, flipped) {
 
 export function reconcilePieces(previous, next, motion, makeId) {
   const previousAt = new Map(previous.map(piece => [piece.square, piece]))
-  const arriving = new Map(motion?.tracks.map(({ from, to }) => [to, from]))
+  const arriving = new Map(motion ? motion.tracks.map(({ from, to }) => [to, from]) : [])
   return next.map(piece => {
     const source = arriving.get(piece.square)
     const old = previousAt.get(source ?? piece.square)
