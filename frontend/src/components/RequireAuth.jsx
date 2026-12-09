@@ -8,6 +8,6 @@ export default function RequireAuth({ children }) {
   const location = useLocation()
 
   if (restoring) return <LoadingState label="Restoring session…" />
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />
   return children
 }

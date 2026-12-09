@@ -149,13 +149,12 @@ const categorySalt = 'x'
 
 const WAIT = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function mockServer(method, path, { body, auth }) {
+async function mockServer(method, path, { body, token }) {
   await WAIT(250 + Math.random() * 400) // simulate latency
 
   const url = new URL(path, 'http://mock')
   const parts = url.pathname.split('/').filter(Boolean) // e.g. ['auth','login']
-  const token = (body && body.__token) || localStorage.getItem('ca.accessToken')
-  const currentUser = auth ? me(token) : null
+  const currentUser = me(token)
 
   // ---- auth ----
   if (parts[0] === 'auth' && parts[1] === 'register' && method === 'POST') {

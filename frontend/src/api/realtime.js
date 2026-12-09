@@ -1,10 +1,19 @@
 import { io } from 'socket.io-client'
-import { API_BASE, ApiError, USE_MOCK } from './client.js'
+import { API_BASE, ApiError, USE_MOCK, recoverSocketSession } from './client.js'
 
 export function createSocket(token) {
   if (USE_MOCK) return null
   const origin = import.meta.env.VITE_SOCKET_URL || new URL(API_BASE, window.location.origin).origin
-  return io(origin, { autoConnect: false, forceNew: true, auth: token ? { token } : {} })
+  const socket = io(origin, { autoConnect: false, forceNew: true, auth: token ? { token } : {} })
+  if (token) {
+    socket.on('connect_error', error => {
+      void recoverSocketSession(token, error.data?.code).catch(() => {})
+    })
+    socket.on('disconnect', reason => {
+      if (reason === 'io server disconnect') socket.connect()
+    })
+  }
+  return socket
 }
 
 export async function send(socket, name, payload) {

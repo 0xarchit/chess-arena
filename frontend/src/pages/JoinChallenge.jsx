@@ -18,10 +18,11 @@ export default function JoinChallenge() {
   const navigate = useNavigate()
   const [state, setState] = useState({ status: 'loading' })
   const [attempt, retry] = useState(0)
+  const userId = user?.id
 
   useEffect(() => {
     if (restoring) return
-    if (!user) {
+    if (!userId) {
       setState({ status: 'needAuth' })
       return
     }
@@ -44,7 +45,7 @@ export default function JoinChallenge() {
     return () => {
       cancelled = true
     }
-  }, [token, user, restoring, navigate, toast, attempt])
+  }, [token, userId, restoring, navigate, toast, attempt])
 
   if (state.status === 'loading' || restoring) {
     return <LoadingState label="Checking your invitation…" />

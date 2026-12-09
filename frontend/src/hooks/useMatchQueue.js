@@ -5,8 +5,7 @@ import { createSocket, send } from '../api/realtime.js'
 
 export default function useMatchQueue() {
   const navigate = useNavigate()
-  const { user, getSocketCredentials } = useSession()
-  const token = user ? getSocketCredentials().token : null
+  const { accessToken: token } = useSession()
   const [searching, setSearching] = useState(null)
   const [since, setSince] = useState(null)
   const [error, setError] = useState('')
@@ -16,6 +15,10 @@ export default function useMatchQueue() {
   const selection = useRef(null)
 
   useEffect(() => {
+    setReady(false)
+    setSearching(null)
+    setSince(null)
+    setSuggestion(false)
     if (!token) return
     const socket = createSocket(token)
     socketRef.current = socket
@@ -96,5 +99,5 @@ export default function useMatchQueue() {
     }
   }, [])
 
-  return { searching, since, suggestion, ready, error, start, cancel, clearError: () => setError('') }
+  return { searching, since, suggestion, ready, error, start, cancel, retry: () => socketRef.current?.connect() }
 }

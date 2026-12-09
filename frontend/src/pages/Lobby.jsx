@@ -154,7 +154,7 @@ export default function Lobby() {
           <h2 id="quick-pair-title">Quick pairing</h2>
           <span className="arena-section-meta"><Radio size={15} />{queue.ready ? 'Rated matchmaking' : USE_MOCK ? 'Backend required' : 'Connecting to matchmaking'}</span>
         </header>
-        {queue.error && <ErrorState title="Queue unavailable" message={queue.error} />}
+        {queue.error && <ErrorState title="Queue unavailable" message={queue.error} onRetry={queue.ready ? undefined : queue.retry} />}
         {queue.searching ? <Searching queue={queue} rating={user.ratings?.[MODES.find(mode => mode.id === queue.searching)?.category]} /> : <ModeGrid ratings={user.ratings} queue={queue} />}
       </section>
       <div className="arena-lobby-lower">

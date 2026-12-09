@@ -177,8 +177,8 @@ function Report({ opponent, game }) {
 function Match({ id, spectator }) {
   const navigate = useNavigate()
   const { state: locationState } = useLocation()
-  const { getSocketCredentials } = useSession()
-  const token = spectator ? null : getSocketCredentials().token
+  const { accessToken } = useSession()
+  const token = spectator ? null : accessToken
   const room = useLiveRoom(id, token, spectator, gameId => navigate(`/game/${gameId}`))
   const game = room.state
   const [orientation, setOrientation] = useState(null)

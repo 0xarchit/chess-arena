@@ -25,8 +25,7 @@ export const authApi = {
     post('/auth/register', { username, email, password }, { auth: false }),
   login: (email, password) =>
     post('/auth/login', USE_MOCK ? { username: email, password } : { email, password }, { auth: false }),
-  me: () => get('/auth/me'),
-  logout: () => post('/auth/logout'),
+  me: (signal) => get('/auth/me', { signal }),
 }
 
 export const usersApi = {
