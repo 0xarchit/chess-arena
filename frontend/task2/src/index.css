@@ -1,0 +1,16 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #161512; --surface: #262421; --surface-2: #302e2b; --border: #3d3a37;
+  --text: #e8e8e8; --text-muted: #9e9b97; --accent: #f5a524; --accent-dim: #c47d0a;
+  --danger: #e5484d; --success: #4caf50; --font: 'Inter', system-ui, sans-serif;
+  --radius: 8px; --radius-lg: 12px;
+}
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 15px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button { cursor: pointer; font-family: inherit; font-size: 14px; border: none; border-radius: var(--radius); padding: 8px 16px; transition: opacity 0.15s; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+input, select { font-family: inherit; font-size: 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); padding: 8px 12px; outline: none; width: 100%; }
+input:focus { border-color: var(--accent); }
+::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: var(--surface); } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+#toast-root { position: fixed; bottom: 24px; right: 24px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
