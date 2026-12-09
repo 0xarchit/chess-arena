@@ -91,7 +91,7 @@ function GameResult({ game, retry, pending, connection, error }) {
 
 function Chat({ game, command, disabled }) {
   const [draft, setDraft] = useState('')
-  const enabled = !disabled && !game.chatDisabled && game.status === 'ACTIVE'
+  const canChat = game.status === 'ACTIVE' && !game.chatDisabled && !game.chatMuted
   const list = useRef(null)
   const follow = useRef(true)
   const messageCount = game.chat?.length ?? 0
@@ -112,32 +112,40 @@ function Chat({ game, command, disabled }) {
     <section className={styles.panel} aria-label="Game chat">
       <header className={styles.panelHeader}>
         <h2>Game chat</h2>
-        {game.status === 'ACTIVE' && (
+        <div className={styles.actions}>
           <button className={styles.chatToggle} type="button" disabled={disabled}
-            onClick={() => void command('chat:toggle', { disabled: !game.chatDisabled })}>
-            {game.chatDisabled ? 'Enable chat' : 'Disable chat'}
+            onClick={() => void command('chat:mute', { muted: !game.chatMuted })}>
+            {game.chatMuted ? 'Unmute chat' : 'Mute chat'}
           </button>
-        )}
+          {game.status === 'ACTIVE' && (
+            <button className={styles.chatToggle} type="button" disabled={disabled}
+              onClick={() => void command('chat:toggle', { disabled: !game.chatDisabled })}>
+              {game.chatDisabled ? 'Enable chat' : 'Disable chat'}
+            </button>
+          )}
+        </div>
       </header>
-      {!messageCount && <p className={styles.emptyNote}>{game.chatDisabled ? 'Chat is disabled.' : 'No messages yet.'}</p>}
-      <ul className={styles.chatList} ref={list} aria-live="polite"
-        onScroll={({ currentTarget }) => {
-          follow.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 28
-        }}>
-        {game.chat?.map(message => (
-          <li key={message._id}>
-            <div className={styles.messageMeta}>
-              <strong>{message.username}</strong>
-              {message.at && <time dateTime={message.at}>{timeFormat.format(new Date(message.at))}</time>}
-            </div>
-            <p>{chatText(message.text)}</p>
-          </li>
-        ))}
-      </ul>
-      {game.status === 'ACTIVE' && !game.chatDisabled && (
+      {game.chatMuted ? <p className={styles.emptyNote}>Chat is muted for you.</p> : <>
+        {!messageCount && <p className={styles.emptyNote}>{game.chatDisabled ? 'Chat is disabled.' : 'No messages yet.'}</p>}
+        <ul className={styles.chatList} ref={list} aria-live="polite"
+          onScroll={({ currentTarget }) => {
+            follow.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 28
+          }}>
+          {game.chat?.map(message => (
+            <li key={message._id}>
+              <div className={styles.messageMeta}>
+                <strong>{message.username}</strong>
+                {message.at && <time dateTime={message.at}>{timeFormat.format(new Date(message.at))}</time>}
+              </div>
+              <p>{chatText(message.text)}</p>
+            </li>
+          ))}
+        </ul>
+      </>}
+      {canChat && (
         <form className={styles.form} onSubmit={submit}>
-          <input aria-label="Chat message" placeholder="Message" maxLength={300} value={draft} disabled={!enabled} onChange={event => setDraft(event.target.value)} />
-          <button type="submit" className="btn" disabled={!enabled || !draft.trim()}>Send</button>
+          <input aria-label="Chat message" placeholder="Message" maxLength={300} value={draft} disabled={disabled} onChange={event => setDraft(event.target.value)} />
+          <button type="submit" className="btn" disabled={disabled || !draft.trim()}>Send</button>
         </form>
       )}
     </section>
@@ -208,6 +216,8 @@ function Match({ id, spectator }) {
   const opponent = game.colour === 'w' ? game.black : game.white
   const liveTurn = !spectator && game.status === 'ACTIVE' && game.turn === game.colour
   const canMove = liveTurn && ready && !position.viewingHistory
+  const canTakeback = game.status === 'ACTIVE' && !game.rated && game.moveNo > 0
+  const takebackOffer = game.takebackOffer
   const opponentClaim = game.opponentDisconnectedAt ? new Date(game.opponentDisconnectedAt).getTime() + 60000 : null
   const resultText = final ? `${statusLabel[game.status]}${game.result && game.result !== '*' ? ` · ${game.result}` : ''}` : statusLabel[game.status]
 
@@ -265,7 +275,7 @@ function Match({ id, spectator }) {
             {game.status === 'WAITING' && <p className={styles.hint}>The board opens when both players join.</p>}
             {spectator && !final && <p className={styles.hint}>Watch each move as it happens, or select an earlier move to replay.</p>}
             {final && game.reason && <p className={styles.hint}>{reasons[game.reason] ?? resultText}</p>}
-            {!final && game.moveNo === 0 && game.deadlineAt && (
+            {!final && !game.clockRunning && game.moveNo === 0 && game.deadlineAt && (
               <Countdown date={game.deadlineAt} game={game}>{seconds => <p className={styles.hint}>Opening window: {seconds}s</p>}</Countdown>
             )}
             {!spectator && game.opponentConnected === false && !final && (
@@ -281,12 +291,27 @@ function Match({ id, spectator }) {
             {!spectator && !final && (
               <>
                 <div className={styles.actions}>
-                  {game.moveNo < 2 && <button className="btn" type="button" disabled={!ready} onClick={() => setConfirm('abort')}>Abort</button>}
+                  {game.moveNo + (game.positionRevision ?? 0) < 2 && <button className="btn" type="button" disabled={!ready} onClick={() => setConfirm('abort')}>Abort</button>}
                   {game.status === 'ACTIVE' && <button className="btn danger" type="button" disabled={!ready} onClick={() => setConfirm('resign')}>Resign</button>}
                   {game.status === 'ACTIVE' && !game.drawOffer && (
                     <button className="btn" type="button" disabled={!ready} onClick={() => void room.command('game:draw-offer')}>Offer draw</button>
                   )}
+                  {canTakeback && !takebackOffer && (
+                    <button className="btn" type="button" disabled={!ready} onClick={() => void room.command('game:takeback-request')}>Request takeback</button>
+                  )}
                 </div>
+                {canTakeback && takebackOffer && (takebackOffer.colour === game.colour
+                  ? <p className={styles.hint} role="status">Takeback requested.</p>
+                  : <div className={styles.notice}>
+                    <p role="status">Opponent requested a takeback.</p>
+                    <div className={styles.actions}>
+                      <button className="btn" type="button" disabled={!ready}
+                        onClick={() => void room.command('game:takeback-accept', { offerId: takebackOffer.id })}>Accept takeback</button>
+                      <button className="btn ghost" type="button" disabled={!ready}
+                        onClick={() => void room.command('game:takeback-decline', { offerId: takebackOffer.id })}>Decline takeback</button>
+                    </div>
+                  </div>)}
+                {room.takebackNotice && <p className={styles.hint} role="status">{room.takebackNotice}</p>}
                 {confirm && (
                   <div className={styles.notice} role="group" aria-label="Confirm game action">
                     <p>Confirm {confirm === 'abort' ? 'abort' : 'resignation'}?</p>
