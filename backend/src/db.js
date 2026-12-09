@@ -27,6 +27,8 @@ const login = new Schema({
   _id: String,
   userId: indexedId,
   expiresAt: { type: Date, required: true, expires: 0 },
+  accessId: String,
+  refreshHash: { type: String, unique: true, sparse: true, select: false },
 });
 const move = new Schema({
   san: String, uci: String, fen: String, by: String, timeLeftMs: Number, at: Date,
@@ -45,9 +47,15 @@ const game = new Schema({
   joined: { type: [String], default: [] },
   disconnectedAt: { w: Date, b: Date },
   drawOffer: String,
+  takebackOffer: { type: new Schema({ id: String, colour: String }, { _id: false }), default: undefined },
+  takebacks: [{ _id: false, move, requestedBy: String, at: Date }],
   rematch: { type: [String], default: [] },
   rematchGameId: String,
   chatDisabled: { type: Boolean, default: false },
+  chatMutedBy: {
+    w: { type: Boolean, default: false },
+    b: { type: Boolean, default: false },
+  },
   result: String, endReason: String, endedAt: Date,
   ratingBefore: { w: Number, b: Number },
   ratingDelta: { w: Number, b: Number },
@@ -65,7 +73,14 @@ const challenge = new Schema({
   from: indexedId, to: String, token: { type: String, unique: true },
   timeControl: String, rated: Boolean, colour: String,
   expiresAt: { type: Date, expires: 0 }, gameId: String,
+  closedReason: { type: String, enum: ['CANCELLED', 'DECLINED'] },
 }, timestamps);
+challenge.index({ to: 1, createdAt: -1 });
+const friendship = new Schema({
+  first: indexedId, second: indexedId, requestedBy: String,
+  status: { type: String, enum: ['PENDING', 'ACCEPTED'], default: 'PENDING' },
+}, timestamps);
+friendship.index({ first: 1, second: 1 }, { unique: true });
 const report = new Schema({
   reporterId: String, reportedId: String, gameId: String, reason: String,
   status: { type: String, enum: ['OPEN', 'DISMISSED', 'UPHELD'], default: 'OPEN', index: true },
@@ -89,6 +104,7 @@ export const Login = mongoose.model('Login', login);
 export const Game = mongoose.model('Game', game);
 export const Rating = mongoose.model('RatingHistory', rating);
 export const Challenge = mongoose.model('Challenge', challenge);
+export const Friendship = mongoose.model('Friendship', friendship);
 export const Report = mongoose.model('Report', report);
 export const Chat = mongoose.model('Chat', chat);
 export const Analysis = mongoose.model('Analysis', analysis);

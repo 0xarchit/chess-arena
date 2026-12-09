@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import { Challenge, User } from './db.js';
-import { ArenaError, notFound } from './http.js';
+import { ArenaError, notFound, paginate } from './http.js';
 import { conflict } from './games.js';
 
 export const ratingBand = waitedMs => 100 + 50 * Math.floor(Math.max(0, waitedMs) / 10000);
@@ -99,11 +99,48 @@ export function createChallenges(games, notify) {
     return { token, timeControl, rated, colour, expiresAt, gameId, invitePath: `/challenge/${token}` };
   }
 
+  async function list(userId, query) {
+    const field = query.direction === 'INCOMING' ? 'to' : 'from';
+    const filter = { [field]: userId, gameId: null, closedReason: null, expiresAt: { $gt: new Date() } };
+    const order = query.sort === 'createdAt' ? 1 : -1;
+    const page = await paginate(Challenge, filter, query, { createdAt: order, _id: order });
+    const ids = [...new Set(page.items.flatMap(challenge => [challenge.from, challenge.to]).filter(Boolean))];
+    const players = await User.find({ _id: { $in: ids } }).select('username').lean();
+    const names = new Map(players.map(player => [String(player._id), player.username]));
+    const player = id => id ? { id, username: names.get(id) ?? null } : null;
+    return {
+      ...page,
+      items: page.items.map(invitation => ({ ...view(invitation), from: player(invitation.from), to: player(invitation.to) })),
+    };
+  }
+
   async function usable(token, session) {
     const challenge = await Challenge.findOne({ token }).session(session ?? null);
     if (!challenge) throw notFound('Challenge not found.');
     if (+challenge.expiresAt <= Date.now()) throw new ArenaError(410, 'CHALLENGE_EXPIRED', 'This invitation expired.');
+    if (challenge.closedReason) throw new ArenaError(410, 'CHALLENGE_CLOSED', 'This invitation has been closed.');
     return challenge;
+  }
+
+  async function close(token, userId, decision) {
+    const cancelling = decision === 'cancel';
+    const access = { token, [cancelling ? 'from' : 'to']: userId };
+    const closedReason = cancelling ? 'CANCELLED' : 'DECLINED';
+    const invitation = await Challenge.findOneAndUpdate(
+      { ...access, gameId: null, closedReason: null, expiresAt: { $gt: new Date() } },
+      { $set: { closedReason } }, { returnDocument: 'after' },
+    );
+    if (!invitation) {
+      const existing = await Challenge.findOne(access).select('gameId closedReason');
+      if (!existing) throw notFound('Challenge not found.');
+      if (existing.closedReason === closedReason) return { token, status: closedReason };
+      throw conflict('This invitation is no longer pending.');
+    }
+
+    const state = { token, status: closedReason };
+    notify(invitation.from, 'challenge:closed', state);
+    if (invitation.to) notify(invitation.to, 'challenge:closed', state);
+    return state;
   }
 
   async function accept(token, recipient) {
@@ -129,5 +166,5 @@ export function createChallenges(games, notify) {
     return { gameId: game.id, colour: game.white === recipient ? 'w' : 'b' };
   }
 
-  return { create, accept, inspect: async token => view(await usable(token)) };
+  return { create, list, accept, close, inspect: async token => view(await usable(token)) };
 }

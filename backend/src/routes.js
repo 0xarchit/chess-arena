@@ -6,6 +6,7 @@ import { pgnOf, sideOf } from './chess.js';
 import { Challenge, Game, Login, Rating, Report, User } from './db.js';
 import { gameView, playerViews, snapshot } from './games.js';
 import { explainMove, personalPuzzles, reviewSummary, solvePuzzle } from './analysis.js';
+import { friendRoutes } from './friends.js';
 import { ArenaError, category, colour, escapeRegex, moveInput, notFound, objectId, ok, pageInput, paginate, timeControl } from './http.js';
 
 const live = ['WAITING', 'ACTIVE'];
@@ -13,6 +14,7 @@ const completed = ['FINISHED', 'VOIDED', 'ABORTED'];
 const invitationToken = z.string().regex(/^[\w-]{32}$/);
 const aiInput = z.object({ level: z.number().int().min(1).max(8), colour, timeControl });
 const challengeInput = z.object({ timeControl, colour, rated: z.boolean().default(false), to: usernameInput.optional() });
+const liveFields = 'white black mode status rated timeControl result endReason ratingDelta createdAt endedAt fen turn clocks moves.uci';
 
 async function findUser(username) {
   const user = await User.findOne({ usernameKey: usernameInput.parse(username).toLowerCase(), role: 'PLAYER', isBanned: false });
@@ -20,21 +22,67 @@ async function findUser(username) {
   return user;
 }
 
-function summary(game, players) {
-  const view = gameView(game, players);
+async function matchingPlayerIds(search) {
+  const players = await User.find({ usernameKey: { $regex: escapeRegex(search.toLowerCase()) }, role: 'PLAYER' })
+    .select('_id').lean();
+  return players.map(player => String(player._id));
+}
+
+function gameOrder(sort) {
+  const direction = sort === 'createdAt' ? 1 : -1;
+  return { createdAt: direction, _id: direction };
+}
+
+function summary(game, players, viewerId) {
+  const view = gameView(game, players, viewerId);
   const { id, white, black, mode, status, rated, timeControl, result, reason, createdAt, endedAt, ratingDelta } = view;
-  return { id, white, black, mode, status, rated, timeControl, result, reason, createdAt, endedAt, ratingDelta };
+  const listing = { id, white, black, mode, status, rated, timeControl, result, reason, createdAt, endedAt, ratingDelta };
+  if (viewerId) {
+    const { colour, moveNo, deadlineAt, aiLevel } = view;
+    Object.assign(listing, { colour, moveNo, deadlineAt, aiLevel });
+  }
+  return listing;
 }
 
 export function arenaRoutes({ auth, games, analysis, challenges, realtime, config }) {
   const routes = Router();
   routes.use('/auth', auth.routes);
+  routes.use('/friends', friendRoutes(auth));
   routes.get('/platform', (req, res) => ok(res, { onlinePlayers: realtime.online() }));
 
   routes.get('/games/live', async (req, res) => {
-    const page = await paginate(Game, { mode: { $ne: 'AI' }, status: { $in: live } }, pageInput.parse(req.query));
+    const query = pageInput.parse(req.query);
+    const filter = { mode: { $ne: 'AI' }, status: { $in: live }, deadlineAt: { $gt: new Date() } };
+    if (query.search) {
+      const ids = await matchingPlayerIds(query.search);
+      filter.$or = [{ white: { $in: ids } }, { black: { $in: ids } }];
+    }
+    const page = await paginate(Game, filter, query, gameOrder(query.sort), liveFields);
     const players = await playerViews(page.items);
-    ok(res, { ...page, items: page.items.map(game => summary(game, players)) });
+    const items = page.items.map(game => {
+      const gameSummary = summary(game, players);
+      const lastUci = game.moves.at(-1)?.uci;
+      return {
+        ...gameSummary,
+        fen: game.fen,
+        turn: game.turn,
+        moveNo: game.moves.length,
+        lastMove: lastUci ? { from: lastUci.slice(0, 2), to: lastUci.slice(2, 4) } : null,
+        viewers: realtime.viewers(gameSummary.id),
+      };
+    });
+    ok(res, { ...page, items });
+  });
+  routes.get('/games/active', auth.player, async (req, res) => {
+    const userId = req.auth.user.id;
+    const query = pageInput.extend({
+      mode: z.enum(['MATCHMAKING', 'CHALLENGE', 'AI']).optional(),
+    }).parse(req.query);
+    const filter = { $or: [{ white: userId }, { black: userId }], status: { $in: live }, deadlineAt: { $gt: new Date() } };
+    if (query.mode) filter.mode = query.mode;
+    const page = await paginate(Game, filter, query, gameOrder(query.sort));
+    const players = await playerViews(page.items);
+    ok(res, { ...page, items: page.items.map(game => summary(game, players, userId)) });
   });
   routes.post('/games/ai', auth.player, async (req, res) => {
     const input = aiInput.parse(req.body);
@@ -66,10 +114,19 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
 
   routes.post('/challenges', auth.player, async (req, res) =>
     ok(res, await challenges.create(req.auth.user.id, challengeInput.parse(req.body)), 201));
+  routes.get('/challenges', auth.player, async (req, res) => {
+    const query = pageInput.extend({ direction: z.enum(['INCOMING', 'OUTGOING']).default('INCOMING') }).parse(req.query);
+    ok(res, await challenges.list(req.auth.user.id, query));
+  });
   routes.get('/challenges/:token', async (req, res) =>
     ok(res, await challenges.inspect(invitationToken.parse(req.params.token))));
   routes.post('/challenges/:token/accept', auth.player, async (req, res) =>
     ok(res, await challenges.accept(invitationToken.parse(req.params.token), req.auth.user.id)));
+  routes.post('/challenges/:token/:decision', auth.player, async (req, res) => {
+    const token = invitationToken.parse(req.params.token);
+    const decision = z.enum(['cancel', 'decline']).parse(req.params.decision);
+    ok(res, await challenges.close(token, req.auth.user.id, decision));
+  });
 
   routes.get('/users/:username', async (req, res) => {
     const user = await findUser(req.params.username);
@@ -86,11 +143,20 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     const query = pageInput.extend({
       category: category.optional(), mode: z.enum(['MATCHMAKING', 'CHALLENGE', 'AI']).optional(),
     }).parse(req.query);
-    const filter = { $or: [{ white: user.id }, { black: user.id }], status: { $in: completed } };
+    const participant = [{ white: user.id }, { black: user.id }];
+    let sides = participant;
+    if (query.search) {
+      const opponents = await matchingPlayerIds(query.search);
+      if ('stockfish'.includes(query.search.toLowerCase())) opponents.push('AI');
+      sides = [
+        { white: user.id, black: { $in: opponents } },
+        { black: user.id, white: { $in: opponents } },
+      ];
+    }
+    const filter = { $or: sides, status: { $in: completed } };
     if (query.category) filter['timeControl.category'] = query.category;
     if (query.mode) filter.mode = query.mode;
-    const order = query.sort === 'createdAt' ? 1 : -1;
-    const page = await paginate(Game, filter, query, { createdAt: order, _id: order });
+    const page = await paginate(Game, filter, query, gameOrder(query.sort));
     const players = await playerViews(page.items);
     ok(res, { ...page, items: page.items.map(game => summary(game, players)) });
   });

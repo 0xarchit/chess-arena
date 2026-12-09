@@ -176,6 +176,21 @@ export function createAnalysisService(config) {
   return { request, drain: () => active };
 }
 
+const pieceNames = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
+
+function engineLine(fen, variation) {
+  const board = new Chess(fen);
+  const line = [];
+  for (const uci of variation.slice(0, 6)) {
+    try {
+      line.push(board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }));
+    } catch {
+      break;
+    }
+  }
+  return line;
+}
+
 export async function explainMove(game, ply, config) {
   if (!playable(game)) throw new ArenaError(409, 'GAME_NOT_FINISHED', 'Review becomes available after the game.');
   const move = game.moves[ply - 1];
@@ -186,21 +201,30 @@ export async function explainMove(game, ply, config) {
   const before = review.evals[ply - 1];
   const after = review.evals[ply];
   const classification = review.classifications[ply - 1];
-  const board = new Chess(fenBefore);
-  const line = [];
-  for (const uci of before.pv) {
-    try {
-      line.push(board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san);
-    } catch {
-      break;
-    }
+  const preferred = engineLine(fenBefore, before.pv);
+  const playedLine = engineLine(move.fen, after.pv);
+  const response = playedLine[0];
+  const reply = response ? {
+    san: response.san,
+    captures: pieceNames[response.captured] ?? null,
+    checkmate: response.san.endsWith('#'),
+  } : null;
+  const facts = {
+    fenBefore, ply, played: move.san, best: preferred[0]?.san ?? null,
+    pv: preferred.map(step => step.san), playedLine: playedLine.map(step => step.san), reply,
+    evalBefore: before, evalAfter: after, classification,
+  };
+  const sentences = [`${move.san} was rated ${classification.label.toLowerCase()}.`];
+  if (reply && classification.loss > 0) {
+    if (reply.checkmate) sentences.push(`The opponent can checkmate with ${reply.san}.`);
+    else if (reply.captures) sentences.push(`The opponent can capture a ${reply.captures} with ${reply.san}.`);
+    else sentences.push(`Stockfish's reply is ${reply.san}.`);
   }
-  const facts = { fenBefore, ply, played: move.san, best: line[0] ?? null, pv: line, evalBefore: before, evalAfter: after, classification };
-  const comparison = facts.best === move.san
-    ? 'It matches the engine’s preferred move.'
-    : facts.best ? `Stockfish preferred ${facts.best}.` : '';
-  const continuation = facts.pv.length > 1 ? ` Suggested line: ${facts.pv.slice(0, 5).join(' ')}.` : '';
-  const fallback = `${move.san} was classified as ${classification.label.toLowerCase()}. ${comparison} The evaluation loss was ${classification.loss.toFixed(2)} pawns.${continuation}`;
+  if (facts.best && facts.best !== move.san) {
+    sentences.push(`Stockfish preferred ${facts.best}. The suggested line is ${facts.pv.join(' ')}.`);
+  }
+  sentences.push(`The evaluation loss was ${classification.loss.toFixed(2)} pawns.`);
+  const fallback = sentences.join(' ');
   if (!config.AI_API_KEY) return { explanation: fallback, source: 'engine', facts };
 
   try {
@@ -211,7 +235,7 @@ export async function explainMove(game, ply, config) {
       body: JSON.stringify({
         model: config.AI_MODEL,
         messages: [
-          { role: 'system', content: 'Explain the chess decision to a 1200-rated player in at most 80 words. Use only the supplied engine facts. Mention only moves supplied in played, best, and the SAN principal variation. Describe the change from the mover’s perspective. If there is insufficient evidence for a tactical claim, state the numerical comparison and suggested line.' },
+          { role: 'system', content: 'Explain the chess decision to a 1200-rated player in at most 80 words. Use only the supplied engine facts. Compare the line after the played move (playedLine) with the suggested line (pv). Mention only supplied SAN moves. Use reply only for its reported capture or mate. Describe the change from the mover’s perspective. With limited tactical evidence, use the numerical comparison and suggested line.' },
           { role: 'user', content: JSON.stringify(facts) },
         ],
       }),

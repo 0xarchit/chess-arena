@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { Chess } from 'chess.js';
 import mongoose from 'mongoose';
 import { Chat, Game, User } from './db.js';
@@ -15,6 +15,11 @@ const notActive = () => new ArenaError(409, 'GAME_NOT_ACTIVE', 'The game is wait
 const illegal = () => new ArenaError(400, 'ILLEGAL_MOVE', 'That move is illegal.');
 export const conflict = message => new ArenaError(409, 'CONFLICT', message);
 export const claimDelayMs = 60000;
+
+function moveUci({ uci, promotion }) {
+  if (uci[4] && promotion && uci[4] !== promotion) throw illegal();
+  return uci.length === 4 && promotion ? uci + promotion : uci;
+}
 
 export function createGameService(config, publish) {
   const locks = new Map();
@@ -61,11 +66,12 @@ export function createGameService(config, publish) {
     game.endedAt = new Date(now);
     game.deadlineAt = null;
     game.drawOffer = undefined;
+    game.takebackOffer = undefined;
     if (!aborted) await recordResult(game, session, config.ELO_K);
     return game.save({ session });
   }
 
-  async function change(gameId, update) {
+  async function change(gameId, update, afterCommit) {
     return serial(gameId, async () => {
       const result = await mongoose.connection.transaction(async session => {
         const game = await load(gameId, session);
@@ -73,8 +79,13 @@ export function createGameService(config, publish) {
       });
       if (result.changed) await publish(result);
       if (result.error) throw result.error;
+      if (afterCommit) await afterCommit(result.game);
       return result.game;
     });
+  }
+
+  function withCurrentGame(gameId, receive) {
+    return serial(gameId, async () => receive(await load(gameId)));
   }
 
   async function expireIfDue(game, session, now) {
@@ -90,11 +101,13 @@ export function createGameService(config, publish) {
     return side;
   }
 
-  async function join(gameId, userId) {
+  async function join(gameId, userId, afterJoin) {
     return change(gameId, async (game, session, now) => {
-      const side = requireMember(game, userId);
+      const side = sideOf(game, userId);
+      if (!side) throw forbidden();
       const expired = await expireIfDue(game, session, now);
       if (expired) return expired;
+      if (game.mode === 'AI') return { game };
       if (game.status === 'ACTIVE' && game.disconnectedAt[side]) {
         game.disconnectedAt[side] = undefined;
         await game.save({ session });
@@ -108,7 +121,7 @@ export function createGameService(config, publish) {
       }
       await game.save({ session });
       return { game, changed: started, started };
-    });
+    }, afterJoin);
   }
 
   async function disconnect(gameId, userId, stillAbsent) {
@@ -126,19 +139,22 @@ export function createGameService(config, publish) {
     return change(gameId, async (game, session, now) => {
       const side = sideOf(game, userId);
       if (!side || ai !== (game.mode === 'AI')) throw forbidden();
+      if (ai && input.moveNo <= game.moves.length && game.moves[input.moveNo - 1].uci === moveUci(input)) {
+        return (await expireIfDue(game, session, now)) ?? { game };
+      }
       if (!open.includes(game.status)) throw gameOver();
       const expired = await expireIfDue(game, session, now);
       if (expired) return { ...expired, error: gameOver() };
       if (game.status !== 'ACTIVE') throw notActive();
       if (!ai && side !== game.turn) throw new ArenaError(409, 'NOT_YOUR_TURN', 'Wait for your turn.');
-      if (input.moveNo !== game.moves.length + 1) {
+      if (input.moveNo !== game.moves.length + 1 || (input.positionRevision ?? 0) !== game.takebacks.length) {
         throw new ArenaError(409, 'STALE_MOVE', 'The board has changed. Resync and try again.');
       }
       const board = replay(game);
-      const from = input.uci.slice(0, 2);
-      const to = input.uci.slice(2, 4);
-      const promotion = input.uci[4] ?? input.promotion;
-      if (input.uci[4] && input.promotion && input.uci[4] !== input.promotion) throw illegal();
+      const uci = moveUci(input);
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const promotion = uci[4];
       const legal = board.moves({ square: from, verbose: true })
         .some(candidate => candidate.to === to && candidate.promotion === promotion);
       if (!legal) throw illegal();
@@ -147,7 +163,7 @@ export function createGameService(config, publish) {
       const clocks = displayClocks(game, now);
       clocks[colour] += game.timeControl.incMs;
       game.moves.push({
-        uci: from + to + (promotion ?? ''), san: played.san, fen: board.fen(), by: colour,
+        uci, san: played.san, fen: board.fen(), by: colour,
         timeLeftMs: clocks[colour], at: new Date(now),
       });
       game.fen = board.fen();
@@ -155,6 +171,7 @@ export function createGameService(config, publish) {
       game.clocks = { wMs: clocks.w, bMs: clocks.b, lastMoveAt: new Date(now) };
       game.deadlineAt = new Date(now + clocks[game.turn]);
       if (game.drawOffer && game.drawOffer !== colour) game.drawOffer = undefined;
+      game.takebackOffer = undefined;
       const ending = terminal(board);
       if (ending) await finish(game, ending, now, session);
       else await game.save({ session });
@@ -169,7 +186,7 @@ export function createGameService(config, publish) {
       if (!open.includes(game.status)) throw gameOver();
       const expired = await expireIfDue(game, session, now);
       if (expired) return { ...expired, error: gameOver() };
-      if (actionName === 'abort' && game.moves.length < 2) {
+      if (actionName === 'abort' && game.moves.length + game.takebacks.length < 2) {
         await finish(game, { result: '*', reason: 'ABORT' }, now, session);
         return { game, changed: true, ended: true };
       }
@@ -198,6 +215,43 @@ export function createGameService(config, publish) {
       if (!ending) throw conflict('That action is unavailable.');
       await finish(game, ending, now, session);
       return { game, changed: true, ended: true };
+    });
+  }
+
+  async function takeback(gameId, userId, decision, offerId) {
+    return change(gameId, async (game, session, now) => {
+      const side = requireMember(game, userId);
+      if (!open.includes(game.status)) throw gameOver();
+      const expired = await expireIfDue(game, session, now);
+      if (expired) return { ...expired, error: gameOver() };
+      if (game.status !== 'ACTIVE') throw notActive();
+      if (game.rated || !game.moves.length) throw conflict('Takebacks require an active casual game with at least one move.');
+
+      const offer = game.takebackOffer;
+      if (decision === 'request') {
+        if (offer) throw conflict('A takeback request is already pending.');
+        game.takebackOffer = { id: randomUUID(), colour: side };
+        await game.save({ session });
+        return { game, changed: true, takeback: { type: 'request', offer: game.takebackOffer } };
+      }
+      if (!offer || offer.id !== offerId || offer.colour !== opposite(side)) {
+        throw conflict('There is no matching takeback request from your opponent.');
+      }
+
+      game.takebackOffer = undefined;
+      if (decision === 'accept') {
+        const undone = game.moves.pop();
+        game.takebacks.push({ move: undone.toObject(), requestedBy: offer.colour, at: new Date(now) });
+        const previous = game.moves.at(-1);
+        const remaining = colour => game.moves.findLast(move => move.by === colour)?.timeLeftMs ?? game.timeControl.baseMs;
+        game.fen = previous?.fen ?? game.initialFen;
+        game.turn = undone.by;
+        game.clocks = { wMs: remaining('w'), bMs: remaining('b'), lastMoveAt: new Date(now) };
+        game.deadlineAt = new Date(now + remaining(undone.by));
+        game.drawOffer = undefined;
+      }
+      await game.save({ session });
+      return { game, changed: true, takeback: { type: decision, offer } };
     });
   }
 
@@ -242,7 +296,7 @@ export function createGameService(config, publish) {
     for (const result of results) if (result.status === 'rejected') console.error(result.reason);
   }
 
-  return { create, load, join, disconnect, move, action, requestRematch, voidGame, expireDue, requireMember };
+  return { create, load, withCurrentGame, join, disconnect, move, action, takeback, requestRematch, voidGame, expireDue, requireMember };
 }
 
 export async function playerViews(games) {
@@ -262,6 +316,8 @@ export function gameView(game, players, viewerId, now = Date.now()) {
     mode: game.mode, rated: game.rated, aiLevel: game.aiLevel, status: game.status,
     initialFen: game.initialFen, fen: game.fen, turn: game.turn, moves: game.moves,
     moveNo: game.moves.length, clocks: displayClocks(game, now), serverTs: now,
+    positionRevision: game.takebacks?.length ?? 0,
+    ...(sideOf(game, viewerId) && { takebackOffer: game.takebackOffer ?? null }),
     deadlineAt: game.deadlineAt, clockRunning: game.status === 'ACTIVE' && Boolean(game.clocks.lastMoveAt),
     result: game.result, reason: game.endReason, ratingBefore: game.ratingBefore, ratingDelta: game.ratingDelta,
     drawOffer: game.drawOffer, rematchGameId: game.rematchGameId, chatDisabled: game.chatDisabled,
@@ -269,13 +325,17 @@ export function gameView(game, players, viewerId, now = Date.now()) {
   };
 }
 
+export function chatHistory(gameId) {
+  return Chat.find({ gameId }).sort({ _id: 1 }).select('-gameId').lean();
+}
+
 export async function snapshot(game, userId) {
   const players = await playerViews([game]);
   const view = gameView(game, players, userId);
   if (view.colour && game.mode !== 'AI') {
     view.opponentDisconnectedAt = game.disconnectedAt?.[opposite(view.colour)] ?? null;
-    const chat = await Chat.find({ gameId: view.id }).sort({ _id: 1 }).select('-gameId').lean();
-    view.chat = chat;
+    view.chatMuted = Boolean(game.chatMutedBy?.[view.colour]);
+    view.chat = view.chatMuted ? [] : await chatHistory(view.id);
   }
   return view;
 }
