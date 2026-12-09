@@ -1,0 +1,94 @@
+name: CI and container
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      APP_IMAGE: ghcr.io/0xarchit/chess-arena
+      TEST_MONGO_URI: mongodb://127.0.0.1:27017/chess_arena_test?replicaSet=rs0
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Backend tests
+        working-directory: backend
+        run: |
+          npm ci
+          npm test
+
+      - name: Frontend tests
+        working-directory: frontend
+        run: |
+          npm ci
+          node --test scripts/*.test.mjs
+          node scripts/smoke.mjs
+
+      - name: Start disposable MongoDB replica set
+        run: |
+          docker run -d --name arena-mongo --network host mongo:8.0 \
+            --replSet rs0 --bind_ip 127.0.0.1
+          timeout 60 bash -c 'until docker exec arena-mongo mongosh --quiet --eval "db.adminCommand({ping: 1})" >/dev/null 2>&1; do sleep 2; done'
+          docker exec arena-mongo mongosh --quiet --eval \
+            'rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})'
+          timeout 60 bash -c 'until docker exec arena-mongo mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)" >/dev/null 2>&1; do sleep 2; done'
+
+      - name: API and Socket.IO integration
+        working-directory: backend
+        run: npm run test:integration
+
+      - name: Build release image
+        run: docker build --tag "$APP_IMAGE:$GITHUB_SHA" .
+
+      - name: Smoke-test the release image
+        run: |
+          docker run -d --name arena-app --network host \
+            -e "MONGO_URI=$TEST_MONGO_URI" \
+            -e "JWT_SECRET=$(openssl rand -hex 32)" \
+            -e CLIENT_URL=http://127.0.0.1:10000 \
+            "$APP_IMAGE:$GITHUB_SHA"
+          base=http://127.0.0.1:10000
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused "$base/health"
+          curl --fail --silent "$base/" -o /tmp/arena-index.html
+          grep -q '/assets/.*\.js' /tmp/arena-index.html
+          curl --fail --silent -H 'Accept: text/html' "$base/game/example" -o /tmp/arena-route.html
+          cmp /tmp/arena-index.html /tmp/arena-route.html
+          curl --fail --silent "$base/stockfish/stockfish.js" -o /dev/null
+          curl --fail --silent "$base/stockfish/stockfish.wasm" -o /tmp/stockfish.wasm
+          node -e 'if (!WebAssembly.validate(require("fs").readFileSync("/tmp/stockfish.wasm"))) process.exit(1)'
+          for path in /api/v1/missing /assets/missing.js /stockfish/missing.wasm; do
+            test "$(curl --silent -o /dev/null -w '%{http_code}' -H 'Accept: text/html' "$base$path")" = 404
+          done
+          curl --fail --silent "$base/socket.io/?EIO=4&transport=polling" | grep -q '"sid":'
+
+      - name: Publish verified image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$APP_IMAGE:$GITHUB_SHA"
+
+      - name: Show service logs on failure
+        if: failure()
+        run: |
+          docker logs arena-app 2>&1 || true
+          docker logs arena-mongo 2>&1 || true
