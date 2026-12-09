@@ -3,21 +3,20 @@ import { useCallback, useEffect, useState } from 'react'
 const idle = { data: null, error: null, loading: true }
 
 export default function useTask3Resource(load, enabled = true) {
-  const [state, setState] = useState(idle)
+  const [result, setResult] = useState(null)
   const [revision, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision((value) => value + 1), [])
 
   useEffect(() => {
     if (!enabled) return
     const controller = new AbortController()
-    setState(idle)
 
     async function run() {
       try {
         const data = await load({ signal: controller.signal })
-        if (!controller.signal.aborted) setState({ data, error: null, loading: false })
+        if (!controller.signal.aborted) setResult({ load, revision, data, error: null })
       } catch (error) {
-        if (!controller.signal.aborted) setState({ data: null, error: error.message, loading: false })
+        if (!controller.signal.aborted) setResult({ load, revision, data: null, error: error.message })
       }
     }
 
@@ -25,5 +24,6 @@ export default function useTask3Resource(load, enabled = true) {
     return () => controller.abort()
   }, [enabled, load, revision])
 
-  return { ...state, refresh }
+  const current = enabled && result?.load === load && result.revision === revision
+  return current ? { data: result.data, error: result.error, loading: false, refresh } : { ...idle, refresh }
 }
