@@ -16,6 +16,11 @@ const illegal = () => new ArenaError(400, 'ILLEGAL_MOVE', 'That move is illegal.
 export const conflict = message => new ArenaError(409, 'CONFLICT', message);
 export const claimDelayMs = 60000;
 
+function moveUci({ uci, promotion }) {
+  if (uci[4] && promotion && uci[4] !== promotion) throw illegal();
+  return uci.length === 4 && promotion ? uci + promotion : uci;
+}
+
 export function createGameService(config, publish) {
   const locks = new Map();
 
@@ -134,6 +139,9 @@ export function createGameService(config, publish) {
     return change(gameId, async (game, session, now) => {
       const side = sideOf(game, userId);
       if (!side || ai !== (game.mode === 'AI')) throw forbidden();
+      if (ai && input.moveNo <= game.moves.length && game.moves[input.moveNo - 1].uci === moveUci(input)) {
+        return (await expireIfDue(game, session, now)) ?? { game };
+      }
       if (!open.includes(game.status)) throw gameOver();
       const expired = await expireIfDue(game, session, now);
       if (expired) return { ...expired, error: gameOver() };
@@ -143,10 +151,10 @@ export function createGameService(config, publish) {
         throw new ArenaError(409, 'STALE_MOVE', 'The board has changed. Resync and try again.');
       }
       const board = replay(game);
-      const from = input.uci.slice(0, 2);
-      const to = input.uci.slice(2, 4);
-      const promotion = input.uci[4] ?? input.promotion;
-      if (input.uci[4] && input.promotion && input.uci[4] !== input.promotion) throw illegal();
+      const uci = moveUci(input);
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const promotion = uci[4];
       const legal = board.moves({ square: from, verbose: true })
         .some(candidate => candidate.to === to && candidate.promotion === promotion);
       if (!legal) throw illegal();
@@ -155,7 +163,7 @@ export function createGameService(config, publish) {
       const clocks = displayClocks(game, now);
       clocks[colour] += game.timeControl.incMs;
       game.moves.push({
-        uci: from + to + (promotion ?? ''), san: played.san, fen: board.fen(), by: colour,
+        uci, san: played.san, fen: board.fen(), by: colour,
         timeLeftMs: clocks[colour], at: new Date(now),
       });
       game.fen = board.fen();

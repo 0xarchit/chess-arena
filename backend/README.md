@@ -33,7 +33,7 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Public / player | `GET /challenges/:token`, `POST /challenges/:token/accept` | Inspect a link or accept it as a player. Acceptance is idempotent for the accepting player. |
 | Player | `POST /challenges/:token/cancel`, `POST /challenges/:token/decline` | Withdraw a link you sent or decline a direct invitation addressed to you. |
 | Player | `POST /games/ai` | Create an unrated game with `{ level, colour, timeControl }`. Levels accept 1 through 8. |
-| Owner | `POST /games/ai/:id/moves`, `POST /games/ai/:id/resign`, `POST /games/ai/:id/abort` | Persist individual legal plies from the player and the AI, or end the game. |
+| Owner | `POST /games/ai/:id/moves`, `POST /games/ai/:id/resign`, `POST /games/ai/:id/abort` | Persist individual legal plies from the player and the AI, or end the game. Retrying the same ply and move returns the current game without recording the move again. |
 | Signed in | `GET /games/:id/analysis`, `POST /games/:id/analysis` | Read or enqueue server analysis. |
 | Signed in | `POST /coach/explain`, `GET /games/:id/summary` | Explain one ply or obtain three review moments and a practice suggestion. |
 | Player | `GET /puzzles`, `POST /puzzles/:id/:ply/attempt` | List the player's blunder positions and check a submitted `{ uci }`. |

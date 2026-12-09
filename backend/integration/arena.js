@@ -267,8 +267,19 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   for (const [index, uci] of ['f2f3', 'e7e5', 'g2g4', 'd8h4'].entries()) {
     const result = await aiMove(uci, index + 1);
     assert.equal(result.status, 200);
+    if (index === 0) {
+      const retried = await aiMove(uci, 1);
+      assert.equal(retried.status, 200);
+      assert.equal(retried.body.data.moveNo, 1);
+      assert.equal(retried.body.data.deadlineAt, result.body.data.deadlineAt);
+      assert.equal((await aiMove('e2e4', 1)).body.error.code, 'STALE_MOVE');
+    }
     if (index === 3) assert.equal(result.body.data.reason, 'CHECKMATE');
   }
+  const finishedRetry = await aiMove('d8h4', 4);
+  assert.equal(finishedRetry.status, 200);
+  assert.equal(finishedRetry.body.data.moveNo, 4);
+  assert.equal(finishedRetry.body.data.reason, 'CHECKMATE');
   const user = (await request('/users/alice')).body.data;
   assert.equal(user.stats.vsAI.losses, 1);
   assert.equal(user.ratings.blitz, 1200);
