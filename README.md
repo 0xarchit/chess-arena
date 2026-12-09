@@ -4,7 +4,8 @@ Chess Arena supports rated multiplayer, casual challenges, unrated matches again
 
 ## Demo
 
-[Watch the Chess Arena demo on YouTube](https://bit.ly/chess-arena-yt-video)
+- [Play Chess Arena live](https://bit.ly/chess-arena-deployed)
+- [Watch the Chess Arena demo on YouTube](https://bit.ly/chess-arena-yt-video)
 
 ## Team
 
@@ -99,3 +100,7 @@ docker run --rm -p 10000:10000 --env-file ./arena.env ghcr.io/0xarchit/chess-are
 ```
 
 With an OpenAI-compatible provider configured through `AI_API_KEY`, `AI_API_URL` and `AI_MODEL`, the coach can explain the move using supplied engine lines. Stockfish explanations remain available when the provider is unavailable. [Backend configuration](backend/.env.example)
+
+## License
+
+The original Chess Arena source code is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Stockfish, other third-party dependencies, and the W3Grads exam brief retain their own terms.
