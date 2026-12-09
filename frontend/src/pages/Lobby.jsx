@@ -5,6 +5,7 @@ import { useSession } from '../auth/SessionContext.jsx'
 import { gamesApi, usersApi } from '../api/endpoints.js'
 import { ErrorState, LoadingState } from '../components/States.jsx'
 import LiveGames from '../components/LiveGames.jsx'
+import ActiveGames from '../components/ActiveGames.jsx'
 import ChallengeCard from '../components/ChallengeCard.jsx'
 import { ArenaMark, PlayerAvatar } from '../components/ArenaIdentity.jsx'
 import useMatchQueue from '../hooks/useMatchQueue.js'
@@ -149,6 +150,7 @@ export default function Lobby() {
   return (
     <div className="arena-lobby">
       <ArenaHero />
+      {!USE_MOCK && user.role === 'PLAYER' && <ActiveGames key={user.id} />}
       <section id="quick-pair" className="arena-lobby-section" aria-labelledby="quick-pair-title">
         <header className="arena-section-head">
           <h2 id="quick-pair-title">Quick pairing</h2>

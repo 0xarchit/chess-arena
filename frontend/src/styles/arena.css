@@ -101,6 +101,10 @@
 .arena-live-details{display:grid;gap:.2rem;font-size:.7rem;color:var(--text-dim)}
 .arena-live-details svg{vertical-align:middle}
 .arena-live-game>.btn{font-size:.72rem;padding:.4rem .55rem;white-space:nowrap}
+.arena-active-game.arena-live-game{display:flex;justify-content:space-between}
+.arena-active-game .arena-live-details{display:grid;overflow-wrap:anywhere}
+.arena-active-game strong{color:var(--text);font-size:.9rem}
+.arena-page-actions{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.7rem}
 .arena-search{border:1px solid #5c4935;background:#211e18;border-radius:var(--radius-sm);padding:clamp(1rem,3vw,2rem);display:grid;grid-template-columns:4rem 1fr;align-items:center;gap:1rem}
 .arena-search-emblem{display:grid;place-items:center;position:relative;width:3.7rem;height:3.7rem;border-radius:50%;border:1px solid #6d5032;background:#322718}
 .arena-search-emblem::before{content:"";position:absolute;inset:-5px;border:1px solid #d5a05a;border-radius:50%;animation:arena-search-pulse 1.6s ease-out infinite}

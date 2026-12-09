@@ -45,6 +45,7 @@ export const usersApi = {
 }
 
 export const gamesApi = {
+  active: (page, opts) => get(`/games/active?page=${page}&limit=6`, opts),
   pgn: async (gameId) => {
     const result = await get(`/games/${encodeURIComponent(gameId)}/pgn`, { responseType: 'text', auth: false })
     return typeof result === 'string' ? { pgn: result, filename: `${gameId}.pgn` } : result
