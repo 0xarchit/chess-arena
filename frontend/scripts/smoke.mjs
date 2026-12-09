@@ -7,10 +7,11 @@ globalThis.localStorage = {
 }
 
 const mock = (await import('../src/api/mockServer.js')).default
+let token
 
 async function t(method, path, body, auth = false) {
   try {
-    const r = await mock(method, path, { body, auth })
+    const r = await mock(method, path, { body, token: auth ? token : undefined })
     console.log(`PASS ${method} ${path}`)
     return r
   } catch (e) {
@@ -24,8 +25,7 @@ store.clear()
 
 // login demo user
 const login = await t('POST', '/auth/login', { username: 'riya', password: 'Demo@1234' })
-const setToken = (tk) => localStorage.setItem('ca.accessToken', tk)
-setToken(login.accessToken)
+token = login.accessToken
 
 await t('GET', '/auth/me', null, true)
 await t('GET', '/users/riya', null, false)
@@ -44,7 +44,7 @@ await t('POST', '/auth/register', {
   username: 'testuser', email: 'test@example.com', password: 'Test@1234',
 })
 const login2 = await t('POST', '/auth/login', { username: 'testuser', password: 'Test@1234' })
-setToken(login2.accessToken)
+token = login2.accessToken
 await t('GET', '/auth/me', null, true)
 await t('GET', '/users/testuser', null, false)
 
