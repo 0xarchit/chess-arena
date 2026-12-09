@@ -8,6 +8,7 @@ export default function useMatchQueue() {
   const { user, getSocketCredentials } = useSession()
   const token = user ? getSocketCredentials().token : null
   const [searching, setSearching] = useState(null)
+  const [since, setSince] = useState(null)
   const [error, setError] = useState('')
   const [suggestion, setSuggestion] = useState(false)
   const [ready, setReady] = useState(false)
@@ -21,13 +22,18 @@ export default function useMatchQueue() {
     if (!socket) return
     const fail = (error) => {
       setSearching(null)
+      setSince(null)
       selection.current = null
       setError(error.message)
     }
     const matched = (value) => {
+      const timeControl = selection.current
       selection.current = null
       setSearching(null)
-      navigate(`/game/${value.gameId}`)
+      setSince(null)
+      navigate(`/game/${value.gameId}`, {
+        state: value.opponent ? { arenaIntro: { opponent: value.opponent, colour: value.colour, timeControl, receivedAt: Date.now() } } : null,
+      })
     }
     socket.on('connect', () => {
       setReady(true)
@@ -38,6 +44,16 @@ export default function useMatchQueue() {
       if (selection.current) fail(new Error('Queue connection lost. Search again after reconnecting.'))
     })
     socket.on('connect_error', fail)
+    socket.on('queue:state', ({ queued, since: queuedSince, timeControl }) => {
+      if (queued && selection.current === timeControl && Number.isFinite(queuedSince)) {
+        setSince(queuedSince)
+      } else if (!queued) {
+        selection.current = null
+        setSearching(null)
+        setSince(null)
+        setSuggestion(false)
+      }
+    })
     socket.on('match:found', matched)
     socket.on('challenge:accepted', matched)
     socket.on('queue:suggestion', value => setSuggestion(value.kind === 'PLAY_AI'))
@@ -54,6 +70,7 @@ export default function useMatchQueue() {
     const socket = socketRef.current
     selection.current = timeControl
     setSearching(timeControl)
+    setSince(Date.now())
     setError('')
     setSuggestion(false)
     try {
@@ -63,6 +80,7 @@ export default function useMatchQueue() {
       selection.current = null
       setError(err.message)
       setSearching(null)
+      setSince(null)
     }
   }, [])
 
@@ -71,11 +89,12 @@ export default function useMatchQueue() {
       await send(socketRef.current, 'queue:leave', {})
       selection.current = null
       setSearching(null)
+      setSince(null)
       setSuggestion(false)
     } catch (err) {
       setError(err.message)
     }
   }, [])
 
-  return { searching, suggestion, ready, error, start, cancel, clearError: () => setError('') }
+  return { searching, since, suggestion, ready, error, start, cancel, clearError: () => setError('') }
 }

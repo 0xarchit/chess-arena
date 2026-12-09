@@ -64,6 +64,7 @@ export const gamesApi = {
 export const challengesApi = {
   create: ({ timeControl, rated, colour }) =>
     post('/challenges', { timeControl, rated, colour }),
+  inspect: (token) => get(`/challenges/${encodeURIComponent(token)}`, { auth: false }),
   accept: (token) => post(`/challenges/${token}/accept`, {}),
 }
 

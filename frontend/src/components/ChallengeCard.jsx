@@ -1,8 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Check, Circle, Copy, Hourglass, Link2, Shuffle } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { USE_MOCK } from '../api/client.js'
 import { useToast } from './Toast.jsx'
 import { challengesApi } from '../api/endpoints.js'
+import '../styles/career.css'
 
-const TIME_CONTROLS = ['1+0', '3+2', '5+0', '10+0']
+const TIME_CONTROLS = [['1+0', 'Bullet'], ['3+2', 'Blitz'], ['5+0', 'Blitz'], ['10+0', 'Rapid']]
 const COLOURS = [
   { id: 'random', label: 'Random' },
   { id: 'w', label: 'White' },
@@ -16,18 +20,46 @@ const COLOURS = [
  */
 export default function ChallengeCard() {
   const toast = useToast()
+  const navigate = useNavigate()
   const [timeControl, setTimeControl] = useState('3+2')
   const [colour, setColour] = useState('random')
   const [rated, setRated] = useState(true)
   const [pending, setPending] = useState(false)
-  const [inviteUrl, setInviteUrl] = useState('')
+  const [invite, setInvite] = useState(null)
+  const [status, setStatus] = useState('')
+  const inviteUrl = invite && new URL(invite.invitePath || `/join/${invite.token}`, window.location.origin).href
+
+  useEffect(() => {
+    if (!invite || USE_MOCK || status === 'expired') return
+    let active = true
+    let checking = false
+    async function check() {
+      if (checking) return
+      if (invite.expiresAt && Date.now() >= +new Date(invite.expiresAt)) {
+        setStatus('expired')
+        return
+      }
+      checking = true
+      try {
+        const challenge = await challengesApi.inspect(invite.token)
+        if (active && challenge.gameId) navigate(`/game/${challenge.gameId}`)
+      } catch (error) {
+        if (active && ['CHALLENGE_EXPIRED', 'NOT_FOUND'].includes(error.code)) setStatus('expired')
+      } finally {
+        checking = false
+      }
+    }
+    const timer = window.setInterval(check, 2500)
+    void check()
+    return () => { active = false; window.clearInterval(timer) }
+  }, [invite, navigate, status])
 
   async function createChallenge() {
     setPending(true)
     try {
-      const { token } = await challengesApi.create({ timeControl, rated, colour })
-      const url = `${window.location.origin}/join/${token}`
-      setInviteUrl(url)
+      const challenge = await challengesApi.create({ timeControl, rated, colour })
+      setStatus('')
+      setInvite(challenge)
       toast.success('Invitation link created — share it with a friend.')
     } catch (err) {
       toast.error(err.message || 'Could not create the challenge.')
@@ -39,6 +71,7 @@ export default function ChallengeCard() {
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(inviteUrl)
+      setStatus('copied')
       toast.success('Invitation link copied to clipboard.')
     } catch {
       toast.info('Copy failed — select the link and copy manually.')
@@ -46,27 +79,21 @@ export default function ChallengeCard() {
   }
 
   return (
-    <div className="card">
-      <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>Challenge a friend</h2>
-      <p style={{ color: 'var(--text-dim)', fontSize: '0.9rem' }}>
-        Send an invitation link — the game starts when they accept.
-      </p>
-
-      <div className="field">
-        <label htmlFor="ch-tc">Time control</label>
-        <select
-          id="ch-tc"
-          value={timeControl}
-          onChange={(e) => setTimeControl(e.target.value)}
-          disabled={pending}
-        >
-          {TIME_CONTROLS.map((t) => (
-            <option key={t} value={t}>{t}</option>
+    <section className="career-panel career-challenge" aria-labelledby="invite-title">
+      <h2 id="invite-title"><Link2 aria-hidden="true" /> Challenge a friend</h2>
+      {!inviteUrl && <>
+      <fieldset className="ch-fieldset" disabled={pending}>
+        <legend>Time control</legend>
+        <div className="career-choices">
+          {TIME_CONTROLS.map(([time, name]) => (
+            <button key={time} type="button" aria-pressed={timeControl === time} onClick={() => setTimeControl(time)}>
+              <strong>{time}</strong><small>{name}</small>
+            </button>
           ))}
-        </select>
-      </div>
+        </div>
+      </fieldset>
 
-      <fieldset className="ch-fieldset">
+      <fieldset className="ch-fieldset" disabled={pending}>
         <legend>Your colour</legend>
         <div className="ch-colours">
           {COLOURS.map((c) => (
@@ -78,9 +105,7 @@ export default function ChallengeCard() {
               disabled={pending}
               aria-pressed={colour === c.id}
             >
-              <span aria-hidden="true">
-                {c.id === 'w' ? '♔' : c.id === 'b' ? '♚' : '⚄'}
-              </span>
+              {c.id === 'random' ? <Shuffle aria-hidden="true" /> : <Circle aria-hidden="true" fill={c.id === 'w' ? 'ivory' : '#211f1a'} />}
               {c.label}
             </button>
           ))}
@@ -97,7 +122,7 @@ export default function ChallengeCard() {
         <span>Rated game</span>
         <small>{rated ? 'affects ratings' : 'casual'}</small>
       </label>
-
+      </>}
       {!inviteUrl ? (
         <button
           className="btn primary block"
@@ -110,26 +135,31 @@ export default function ChallengeCard() {
         </button>
       ) : (
         <div className="invite-box">
+          <p className="career-invite-status" role="status">
+            <Hourglass aria-hidden="true" /> {status === 'expired' ? 'This invitation expired.' : 'Waiting for your friend'}
+          </p>
+          {status !== 'expired' && <>
           <input
             readOnly
             value={inviteUrl}
             onFocus={(e) => e.target.select()}
             aria-label="Invitation link"
           />
+          </>}
           <div className="invite-actions">
-            <button className="btn" onClick={copyLink} type="button">
-              Copy link
-            </button>
+            {status !== 'expired' && <button className="btn career-download" onClick={copyLink} type="button">
+              {status === 'copied' ? <><Check aria-hidden="true" /> Copied</> : <><Copy aria-hidden="true" /> Copy link</>}
+            </button>}
             <button
               className="btn ghost"
-              onClick={() => setInviteUrl('')}
+              onClick={() => setInvite(null)}
               type="button"
             >
-              Discard
+              New invitation
             </button>
           </div>
         </div>
       )}
-    </div>
+    </section>
   )
 }
