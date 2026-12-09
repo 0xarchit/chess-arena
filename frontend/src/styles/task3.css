@@ -608,6 +608,22 @@
 
 .task3-reports time { color: var(--text-dim); font-size: 0.78rem; }
 .task3-report-reason { margin: 0.1rem 0; overflow-wrap: anywhere; }
+.task3-evidence {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.task3-evidence-players, .task3-evidence-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem 0.65rem;
+}
+
+.task3-evidence-players > div,
 .task3-account-identity {
   display: flex;
   align-items: center;
@@ -615,8 +631,11 @@
   min-width: 0;
 }
 
-.task3-account-identity strong { overflow-wrap: anywhere; }
-.task3-account-identity small { color: var(--text-dim); font-size: 0.78rem; }
+.task3-evidence-players > div { flex-wrap: wrap; }
+.task3-evidence-players strong, .task3-account-identity strong { overflow-wrap: anywhere; }
+.task3-evidence-facts { margin: 0; }
+.task3-evidence-facts dt, .task3-account-identity small { color: var(--text-dim); font-size: 0.78rem; }
+.task3-evidence-facts dd { margin: 0; font-family: var(--font-mono); }
 
 .task3-account-list > li {
   display: grid;
