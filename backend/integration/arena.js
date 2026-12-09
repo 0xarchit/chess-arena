@@ -157,6 +157,9 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.ok((await emit(a, 'game:draw-offer', { gameId: rematchId })).success);
   assert.ok((await emit(b, 'game:draw-accept', { gameId: rematchId })).success);
   assert.equal((await draw).reason, 'AGREEMENT');
+  const casualStats = (await request('/users/alice')).body.data;
+  assert.deepEqual(casualStats.stats.bullet, { wins: 1, losses: 0, draws: 1 });
+  assert.equal(casualStats.ratings.bullet, 1200);
 
   const token = alice.accessToken;
   const ai = await request('/games/ai', { method: 'POST', token, body: { level: 3, colour: 'w', timeControl: '5+0' } });

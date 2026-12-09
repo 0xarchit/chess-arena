@@ -22,11 +22,8 @@ export async function recordResult(game, session, k) {
   for (const side of ['w', 'b']) {
     const user = byId.get(playerAt(game, side));
     if (!user) continue;
-    const changes = {};
-    if (game.rated || game.mode === 'AI') {
-      const statsKey = game.mode === 'AI' ? 'vsAI' : category;
-      changes[`stats.${statsKey}.${outcomeFor(game.result, side)}`] = 1;
-    }
+    const statsKey = game.mode === 'AI' ? 'vsAI' : category;
+    const changes = { [`stats.${statsKey}.${outcomeFor(game.result, side)}`]: 1 };
     if (game.rated) {
       const delta = game.ratingDelta[side];
       changes[`ratings.${category}`] = delta;
@@ -35,7 +32,7 @@ export async function recordResult(game, session, k) {
         gameId: game.id, at: game.endedAt,
       }], { session });
     }
-    if (Object.keys(changes).length) await User.updateOne({ _id: user.id }, { $inc: changes }, { session });
+    await User.updateOne({ _id: user.id }, { $inc: changes }, { session });
   }
 }
 
@@ -44,11 +41,8 @@ export async function revertResult(game, session) {
   for (const side of ['w', 'b']) {
     const userId = playerAt(game, side);
     if (userId === 'AI') continue;
-    const changes = {};
-    if (game.rated || game.mode === 'AI') {
-      const statsKey = game.mode === 'AI' ? 'vsAI' : category;
-      changes[`stats.${statsKey}.${outcomeFor(game.result, side)}`] = -1;
-    }
+    const statsKey = game.mode === 'AI' ? 'vsAI' : category;
+    const changes = { [`stats.${statsKey}.${outcomeFor(game.result, side)}`]: -1 };
     if (game.rated) {
       const entry = await Rating.findOne({ gameId: game.id, userId }).session(session);
       if (!entry) throw new Error('Rated game has no rating-history entry.');
@@ -58,6 +52,6 @@ export async function revertResult(game, session) {
       }, { $inc: { rating: -entry.delta } }, { session });
       await entry.deleteOne({ session });
     }
-    if (Object.keys(changes).length) await User.updateOne({ _id: userId }, { $inc: changes }, { session });
+    await User.updateOne({ _id: userId }, { $inc: changes }, { session });
   }
 }

@@ -47,6 +47,15 @@ test('classification uses mover perspective and clamps accuracy', () => {
   assert.ok(result.accuracy.w >= 0 && result.accuracy.w <= 100);
 });
 
+test('adjudication distinguishes stalemate, insufficient material, and the fifty-move rule', () => {
+  const cases = [
+    ['7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', 'STALEMATE'],
+    ['7k/8/8/8/8/8/8/K7 w - - 0 1', 'INSUFFICIENT'],
+    ['7k/8/8/8/8/8/R7/K7 w - - 100 51', 'FIFTY_MOVE'],
+  ];
+  for (const [fen, reason] of cases) assert.deepEqual(terminal(new Chess(fen)), { result: DRAW, reason });
+});
+
 test('Stockfish subprocess evaluates every position and reports progress', async () => {
   const progress = [];
   const game = {
