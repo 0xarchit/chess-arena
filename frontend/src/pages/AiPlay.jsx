@@ -5,6 +5,7 @@ import { createLocalEngine } from 'online-chess-arena-localai'
 import { aiApi } from '../api/task3.js'
 import { useSession } from '../auth/SessionContext.jsx'
 import ChessBoard from '../components/ChessBoard.jsx'
+import PuzzlePractice from '../components/task3/PuzzlePractice.jsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/States.jsx'
 import '../styles/task3.css'
 
@@ -15,6 +16,17 @@ const CONTROLS = [
 ]
 const COLOURS = [['w', 'White'], ['random', 'Random'], ['b', 'Black']]
 const LEVELS = ['Beginner', 'Casual', 'Club', 'Intermediate', 'Advanced', 'Expert', 'Master', 'Maximum']
+const LEVEL_INFO = [
+  'Room to experiment with moves and learn which pieces to develop.',
+  'Practise a clean opening against a more active opponent.',
+  'Expect direct threats and simple tactics.',
+  'Check for tactics before committing to a plan.',
+  'Practise defending threats and converting small advantages.',
+  'A demanding opponent for longer calculation practice.',
+  'Look several moves ahead and expect accurate replies.',
+  'The strongest setting available in the browser.',
+]
+const defaultSetup = { level: 4, colour: 'random', timeControl: '5+0' }
 const opposite = (side) => side === 'w' ? 'b' : 'w'
 const finished = (game) => game.status !== 'ACTIVE'
 const labelColour = (side) => side === 'w' ? 'White' : 'Black'
@@ -25,10 +37,24 @@ function lastMove(move) {
   return { from: move.uci.slice(0, 2), to: move.uci.slice(2, 4) }
 }
 
-function Setup({ onStart }) {
-  const [level, setLevel] = useState(4)
-  const [colour, setColour] = useState('random')
-  const [timeControl, setTimeControl] = useState('5+0')
+function readSetup(playerId) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`arena:ai-setup:${playerId}`) ?? 'null')
+    if (!saved) return defaultSetup
+    return {
+      level: Number.isInteger(saved.level) && LEVELS[saved.level - 1] ? saved.level : defaultSetup.level,
+      colour: COLOURS.some(([value]) => saved.colour === value) ? saved.colour : defaultSetup.colour,
+      timeControl: CONTROLS.some(([value]) => saved.timeControl === value) ? saved.timeControl : defaultSetup.timeControl,
+    }
+  } catch {
+    return defaultSetup
+  }
+}
+
+function Setup({ playerId, onStart }) {
+  const [setup, setSetup] = useState(() => readSetup(playerId))
+  const { level, colour, timeControl } = setup
+  const choose = (field, value) => setSetup((current) => ({ ...current, [field]: value }))
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const active = useRef(true)
@@ -38,6 +64,14 @@ function Setup({ onStart }) {
     return () => { active.current = false }
   }, [])
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(`arena:ai-setup:${playerId}`, JSON.stringify(setup))
+    } catch {
+      // Preferences are optional when the browser blocks storage.
+    }
+  }, [playerId, setup])
+
   async function start(event) {
     event.preventDefault()
     if (starting.current) return
@@ -45,7 +79,7 @@ function Setup({ onStart }) {
     setPending(true)
     setError('')
     try {
-      const game = await aiApi.create({ level, colour, timeControl })
+      const game = await aiApi.create(setup)
       if (active.current) onStart(game.id)
     } catch (err) {
       if (active.current) setError(err.message)
@@ -56,25 +90,33 @@ function Setup({ onStart }) {
   }
 
   return (
-    <div className="task3-arena">
-      <div className="task3-board">
-        <ChessBoard fen={INITIAL} orientation={colour === 'b' ? 'black' : 'white'} readOnly />
-      </div>
-      <form className="card task3-setup" onSubmit={start}>
-        <h2>Game setup</h2>
+    <div className="task3-arena task3-ai-setup">
+      <form className="card task3-setup" onSubmit={start} aria-labelledby="ai-setup-title" aria-busy={pending}>
+        <div className="task3-setup-heading">
+          <h2 id="ai-setup-title">Game setup</h2>
+          <span className="task3-grade">Unrated</span>
+        </div>
         <div className="task3-field">
           <label htmlFor="ai-level">Stockfish level</label>
           <output className="task3-value" htmlFor="ai-level">{level} · {LEVELS[level - 1]}</output>
           <input className="task3-range" id="ai-level" type="range" min="1" max="8" value={level}
-            onChange={(event) => setLevel(Number(event.target.value))} disabled={pending} />
+            aria-valuetext={`Level ${level}, ${LEVELS[level - 1]}`}
+            aria-describedby="ai-level-help"
+            onChange={(event) => choose('level', Number(event.target.value))} disabled={pending} />
           <div className="task3-range-labels" aria-hidden="true"><span>1</span><span>8</span></div>
+          <p className="task3-muted task3-field-help" id="ai-level-help">{LEVEL_INFO[level - 1]}</p>
         </div>
         <fieldset className="task3-field" disabled={pending}>
           <legend>Play as</legend>
           <div className="task3-segments">
             {COLOURS.map(([value, label]) => (
               <label key={value}><input type="radio" name="ai-colour" value={value}
-                checked={colour === value} onChange={() => setColour(value)} /><span>{label}</span></label>
+                checked={colour === value} onChange={() => choose('colour', value)} />
+                <span>
+                  {value !== 'random' && <i className={`sq sq-${value}`} aria-hidden="true" />}
+                  {label}
+                </span>
+              </label>
             ))}
           </div>
         </fieldset>
@@ -83,7 +125,7 @@ function Setup({ onStart }) {
           <div className="task3-segments clocks">
             {CONTROLS.map(([value, label]) => (
               <label key={value}><input type="radio" name="ai-control" value={value}
-                checked={timeControl === value} onChange={() => setTimeControl(value)} />
+                checked={timeControl === value} onChange={() => choose('timeControl', value)} />
                 <span><strong>{value}</strong><small>{label}</small></span>
               </label>
             ))}
@@ -94,6 +136,15 @@ function Setup({ onStart }) {
           {pending ? 'Starting…' : 'Start unrated game'}
         </button>
       </form>
+      <figure className="task3-ai-preview">
+        <div className="task3-board">
+          <ChessBoard fen={INITIAL} orientation={colour === 'b' ? 'black' : 'white'} readOnly />
+        </div>
+        <figcaption className="task3-preview-caption">
+          <span>{colour === 'random' ? 'Your side is chosen at the start' : `Playing as ${labelColour(colour)}`}</span>
+          <strong>{timeControl}</strong>
+        </figcaption>
+      </figure>
     </div>
   )
 }
@@ -120,6 +171,7 @@ function AiClock({ game, side }) {
   return (
     <div className={`task3-clock${ticking ? ' active' : ''}${remaining <= 10000 ? ' low' : ''}`}>
       <span><span className={`sq sq-${side}`} aria-hidden="true" />{player.username}</span>
+      {ticking && <span className="task3-clock-turn">To move</span>}
       <time dateTime={`PT${Math.ceil(remaining / 1000)}S`} aria-label={`${labelColour(side)} time remaining`}>
         {displayTime(remaining)}
       </time>
@@ -277,12 +329,12 @@ function ActiveAiGame({ id, userId, onNewGame }) {
         <AiClock game={game} side={side} />
       </div>
       <section className="card task3-side">
-        <h2>{status}</h2>
+        <h2 aria-live="polite" aria-atomic="true">{status}</h2>
         <p className="task3-muted">
           {ended ? (game.reason ?? 'Unrated game').toLowerCase().replaceAll('_', ' ')
             : `Level ${game.aiLevel} · ${game.timeControl.label} · You play ${labelColour(side).toLowerCase()}`}
         </p>
-        {thinking && <p className="task3-thinking" role="status"><span />Calculating on this device</p>}
+        {thinking && <div className="task3-engine-progress" aria-label="Calculating on this device" />}
         {problem && (
           <div className="task3-notice" role="alert">
             <p>{problem.message}</p>
@@ -332,18 +384,28 @@ export default function AiPlay() {
   const { user } = useSession()
   const [params, setParams] = useSearchParams()
   const gameId = params.get('game')
+  const practice = !gameId && params.get('practice') === 'puzzles'
   if (!user) return <EmptyState title="Sign in to play" action={<Link className="btn primary" to="/login">Sign in</Link>} />
   if (user.role === 'ADMIN') return <EmptyState title="Player account required" hint="Sign in as a player to start an unrated game." />
+
+  const playerId = user.id ?? user._id
 
   return (
     <div className="task3-page">
       <header className="task3-heading">
-        <h1>Play Stockfish</h1>
-        <p>Practice against the browser engine in an unrated game.</p>
+        <h1>{practice ? 'Practice positions' : 'Play Stockfish'}</h1>
+        <p>{practice ? 'Find better moves from positions in your reviewed games.' : 'Practice against the browser engine in an unrated game.'}</p>
       </header>
-      {gameId ? <ActiveAiGame key={gameId} id={gameId} userId={user.id ?? user._id}
+      {!gameId && (
+        <nav className="task3-section-nav" aria-label="Practice mode">
+          <Link to="/ai" aria-current={practice ? undefined : 'page'}>Play Stockfish</Link>
+          <Link to="/ai?practice=puzzles" aria-current={practice ? 'page' : undefined}>Practice positions</Link>
+        </nav>
+      )}
+      {gameId ? <ActiveAiGame key={gameId} id={gameId} userId={playerId}
         onNewGame={() => setParams({}, { replace: true })} /> :
-        <Setup onStart={(id) => setParams({ game: id })} />}
+        practice ? <PuzzlePractice key={playerId} playerId={playerId} /> :
+        <Setup key={playerId} playerId={playerId} onStart={(id) => setParams({ game: id })} />}
     </div>
   )
 }
