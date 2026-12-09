@@ -62,8 +62,12 @@ export default function Signup() {
   )
 
   return (
-    <div style={{ maxWidth: 420, margin: '2rem auto' }}>
-      <h1 className="page-title">Create your account</h1>
+    <div className="auth-wrapper">
+      <div className="auth-logo">
+        <span className="mark" aria-hidden="true" />
+        <strong style={{ fontSize: '1.1rem' }}>Chess Arena</strong>
+      </div>
+      <h1 className="page-title" style={{ textAlign: 'center' }}>Create your account</h1>
       {apiError && <div className="form-error" role="alert">{apiError}</div>}
       <form className="card" onSubmit={onSubmit} noValidate>
         {field('username', 'Username', { autoComplete: 'username' })}

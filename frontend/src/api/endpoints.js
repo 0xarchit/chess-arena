@@ -24,6 +24,12 @@ export const gamesApi = {
   match: (timeControl) => post('/games/match', { timeControl }),
 }
 
+export const challengesApi = {
+  create: ({ timeControl, rated, colour }) =>
+    post('/challenges', { timeControl, rated, colour }),
+  accept: (token) => post(`/challenges/${token}/accept`, {}),
+}
+
 export const leaderboardApi = {
   list: (category, page = 1, limit = 10) =>
     get(`/leaderboard?category=${category}&page=${page}&limit=${limit}`),
