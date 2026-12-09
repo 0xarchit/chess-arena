@@ -1,0 +1,179 @@
+.root {
+  display: flex;
+  gap: 16px;
+  padding: 16px;
+  min-height: calc(100vh - 52px);
+  align-items: flex-start;
+}
+
+.boardSection {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(600px, calc(100vw - 32px));
+}
+
+.sidePanel {
+  flex: 1;
+  min-width: 220px;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Player row */
+.playerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.playerInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.playerName {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.playerRating {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.disconnectedTag {
+  font-size: 11px;
+  color: var(--danger);
+}
+
+/* Move list */
+.moveListWrapper {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  height: 220px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Controls */
+.controls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.resignBtn {
+  background: var(--danger);
+  color: #fff;
+  font-weight: 600;
+  flex: 1;
+}
+.resignBtn:hover { opacity: 0.85; }
+
+.abortBtn {
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  flex: 1;
+}
+.abortBtn:hover { color: var(--text); }
+
+.drawBtn {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--accent);
+  flex: 1;
+}
+.drawBtn:hover { background: rgba(245,165,36,0.15); }
+
+.drawLabel {
+  font-size: 13px;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+}
+
+/* Connection row */
+.connRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* Chat */
+.chatSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chatToggle {
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  align-self: flex-start;
+}
+.chatToggle:hover { color: var(--text); }
+
+/* Opponent banner */
+.opponentBanner {
+  background: rgba(229,72,77,0.15);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  color: var(--danger);
+  font-size: 13px;
+  padding: 6px 12px;
+  text-align: center;
+}
+
+/* Loading */
+.loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: calc(100vh - 52px);
+  color: var(--text-muted);
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid rgba(255,255,255,0.1);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Mobile */
+@media (max-width: 768px) {
+  .root {
+    flex-direction: column;
+    align-items: center;
+    padding: 10px;
+  }
+
+  .sidePanel {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  /* On mobile: clocks above & below board, side panel stacks */
+  .playerRow:first-child { order: -1; }
+}
