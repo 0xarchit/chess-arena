@@ -23,7 +23,7 @@ const HERO_IMAGE = `${import.meta.env.BASE_URL}arena/arena-knight.jpg`
 const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
 function ArenaHero({ user, onFindMatch, searching }) {
-  const admin = user.role === 'ADMIN'
+  const admin = user.role !== 'PLAYER'
   return (
     <section className="arena-hero" aria-labelledby="arena-hero-title">
       <img src={HERO_IMAGE} alt="" width="1536" height="1024" fetchpriority="high" />
@@ -174,7 +174,7 @@ export default function Lobby() {
   }, [queue.ready, refresh])
 
   useEffect(() => {
-    if (user.role === 'ADMIN') return
+    if (user.role !== 'PLAYER') return
     let current = true
     usersApi.games(name).then(({ items }) => {
       if (!current) return
@@ -193,7 +193,7 @@ export default function Lobby() {
     <div className="arena-lobby">
       <ArenaHero user={user} onFindMatch={findQuickMatch} searching={queue.searching} />
       {!USE_MOCK && user.role === 'PLAYER' && <ActiveGames key={user.id} />}
-      {user.role !== 'ADMIN' && <section id="quick-pair" ref={pairing} tabIndex={-1} className="arena-lobby-section" aria-labelledby="quick-pair-title">
+      {user.role === 'PLAYER' && <section id="quick-pair" ref={pairing} tabIndex={-1} className="arena-lobby-section" aria-labelledby="quick-pair-title">
         <header className="arena-section-head">
           <h2 id="quick-pair-title">Quick pairing</h2>
           <span className="arena-section-meta"><Radio size={15} />{queue.ready ? 'Rated matchmaking' : USE_MOCK ? 'Backend required' : 'Connecting to matchmaking'}</span>
@@ -202,7 +202,7 @@ export default function Lobby() {
         {queue.searching ? <Searching queue={queue} rating={user.ratings?.[MODES.find(mode => mode.id === queue.searching)?.category]} /> :
           <ModeGrid ratings={user.ratings} onChoose={queue.start} disabled={!queue.ready} />}
       </section>}
-      {user.role !== 'ADMIN' && (
+      {user.role === 'PLAYER' && (
         <dialog id="match-time-controls" className="arena-dialog arena-format-dialog" ref={picker} aria-labelledby="format-picker-title">
           <header className="arena-dialog-head">
             <h2 id="format-picker-title">Choose a time control</h2>
@@ -217,10 +217,10 @@ export default function Lobby() {
         <section className="arena-lobby-section arena-watch-panel" id="live-games" aria-labelledby="arena-live-title">
           <header className="arena-section-head"><h2 id="arena-live-title"><Eye /> Live games</h2>{live?.onlineCount != null && <span className="arena-section-meta"><span className="arena-presence" /> {live.onlineCount} online</span>}</header>
           {liveError ? <ErrorState title="Live games unavailable" message={liveError} onRetry={() => setRefresh(refresh + 1)} /> :
-            live ? <LiveGames live={live.items} onFindMatch={user.role === 'ADMIN' ? undefined : findQuickMatch}
+            live ? <LiveGames live={live.items} onFindMatch={user.role === 'PLAYER' ? findQuickMatch : undefined}
               searching={queue.searching} /> : <LoadingState label="Loading live games…" />}
         </section>
-        {user.role !== 'ADMIN' && <RecentForm history={history} name={name} />}
+        {user.role === 'PLAYER' && <RecentForm history={history} name={name} />}
       </div>
       {!USE_MOCK && user.role === 'PLAYER' && (
         <div className="arena-community">

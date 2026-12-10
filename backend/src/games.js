@@ -276,13 +276,14 @@ export function createGameService(config, publish) {
     });
   }
 
-  async function voidGame(gameId) {
+  async function voidGame(gameId, onVoided) {
     return change(gameId, async (game, session) => {
       if (game.status === 'VOIDED') return { game };
       if (game.status !== 'FINISHED') throw conflict('Only a finished game can be voided.');
       await revertResult(game, session);
       game.status = 'VOIDED';
       await game.save({ session });
+      await onVoided?.(session);
       return { game, changed: true, voided: true };
     });
   }

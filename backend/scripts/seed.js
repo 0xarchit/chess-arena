@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import mongoose from 'mongoose';
 import { connectDb, Game, User } from '../src/db.js';
 import { createGameService } from '../src/games.js';
+import { migrateDemoAdmin } from '../src/demo-admin.js';
 
 const demos = [
   ['arena_riya', 1200], ['arena_kabir', 1260], ['arena_asha', 1030],
@@ -32,10 +33,11 @@ async function seed() {
   if (!MONGO_URI) throw new Error('Set MONGO_URI before running the seed script.');
   if (DEMO_PASSWORD.length < 8 || Buffer.byteLength(DEMO_PASSWORD) > 72) throw new Error('Demo password must be 8–72 UTF-8 bytes.');
   await connectDb(MONGO_URI);
+  await migrateDemoAdmin();
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
   const users = [];
   for (const [name, rating] of demos) users.push(await getDemoUser(name, 'PLAYER', rating, passwordHash));
-  await getDemoUser('arena_admin', 'ADMIN', 1200, passwordHash);
+  await getDemoUser('arena_admin', 'DEMO_ADMIN', 1200, passwordHash);
   const games = createGameService({ ABORT_WINDOW_MS: 20000, ELO_K: Number(ELO_K) }, async () => {});
   const finished = await Game.countDocuments({
     white: { $in: users }, black: { $in: users },

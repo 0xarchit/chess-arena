@@ -13,6 +13,10 @@ Demo sign-ins are `arena_riya@example.test`, `arena_kabir@example.test`, and `ar
 
 Run `npm test` for chess, clock, rating, and Stockfish tests. Set `TEST_MONGO_URI` to a replica set URI with a database name ending in `_test`, then run `npm run test:integration` for live HTTP and Socket.IO tests. The integration suite creates and drops a uniquely named test database.
 
+### Provision a moderator
+
+Set `ADMIN_USERNAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in a private shell, then run `npm run admin:provision` against the intended database. Use a new identity and a private password. Sign in at `/admin/login`. The seeded demo account shows sample records and has read-only access.
+
 ## REST API
 
 Import [the Postman collection](Chess-Arena.postman_collection.json) for examples. Paths below use `/api/v1`. Send `Authorization: Bearer <accessToken>` where required. Responses use `{ success: true, data }` or `{ success: false, error: { code, message, details? } }`. PGN is returned as a downloadable file. Lists use `page` and `limit`. The leaderboard also supports `category` and `search`. Game history supports `category`, `mode`, `sort`, and `search` by opponent name.
@@ -39,9 +43,9 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Signed in | `POST /coach/explain`, `GET /games/:id/summary` | Explain one ply or obtain three review moments and a practice suggestion. |
 | Player | `GET /puzzles`, `POST /puzzles/:id/:ply/attempt` | List the player's blunder positions and check a submitted `{ uci }`. |
 | Participant | `POST /reports` | Report the opponent with `{ gameId, reportedId, reason }`. |
-| Admin | `GET /admin/stats`, `GET /admin/users`, `GET /admin/reports` | Admin counts and paginated users and reports. |
-| Admin | `PATCH /admin/reports/:id`, `PATCH /admin/users/:id` | Review reports or update a player's `isBanned` and `flagged` fields. |
-| Admin | `PATCH /admin/games/:id/void` | Void a finished game and revert its rating and stats transactionally. |
+| Admin | `GET /admin/stats`, `GET /admin/users`, `GET /admin/reports` | Admin counts and paginated users and reports. Users accept `state=flagged` or `state=banned`. |
+| Admin | `PATCH /admin/reports/:id`, `PATCH /admin/users/:id` | Review an open report or update a player's `isBanned` and `flagged` fields. Send a moderation `reason`. A competing report decision returns `409 REPORT_RESOLVED`. |
+| Admin | `PATCH /admin/games/:id/void` | Send a `reason` to void a finished game and revert its rating and stats transactionally. |
 
 Time controls are `1+0`, `3+2`, `5+0`, and `10+0`. Colours are `w`, `b`, and `random`. Move requests take `{ uci, moveNo, promotion?, positionRevision? }`. `moveNo` is the one-based number of the proposed ply. The snapshot's `moveNo` is the count already applied. Send the snapshot's `positionRevision` after any takeback. Promotion can be the UCI suffix or the separate field.
 

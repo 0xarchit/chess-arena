@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { Login, User } from './db.js';
+import { demoAdminIdentity } from './demo-admin.js';
 import { ArenaError, ok } from './http.js';
 
 export const usernameInput = z.string().trim().regex(/^[A-Za-z0-9_]{3,24}$/);
@@ -95,6 +96,9 @@ export function createAuth(config, revokeSockets) {
   }));
   const signUp = async (req, res) => {
     const input = register.parse(req.body);
+    if (input.username.toLowerCase() === demoAdminIdentity.usernameKey || input.email === demoAdminIdentity.email) {
+      throw new ArenaError(409, 'CONFLICT', 'That username or email is reserved.');
+    }
     const user = await User.create({
       username: input.username, usernameKey: input.username.toLowerCase(),
       email: input.email, passwordHash: await bcrypt.hash(input.password, 12),
@@ -108,7 +112,8 @@ export function createAuth(config, revokeSockets) {
     if (!(await bcrypt.compare(input.password, user?.passwordHash ?? dummyHash)) || !user) {
       throw new ArenaError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
     }
-    if (input.role && input.role !== user.role) {
+    const portalRole = user.role === 'DEMO_ADMIN' ? 'ADMIN' : user.role;
+    if (input.role && input.role !== portalRole) {
       const portal = input.role === 'ADMIN' ? 'player' : 'admin';
       throw new ArenaError(403, 'WRONG_SIGN_IN', `Use the ${portal} sign-in for this account.`);
     }
