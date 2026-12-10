@@ -6,6 +6,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { Login, User } from './db.js';
 import { demoAccounts, reservedDemoIdentity } from './demo-admin.js';
+import { addAccountRoutes } from './player-account.js';
 import { ArenaError, ok } from './http.js';
 
 export const usernameInput = z.string().trim().regex(/^[A-Za-z0-9_]{3,24}$/);
@@ -31,11 +32,11 @@ export const banned = () => new ArenaError(403, 'ACCOUNT_BANNED', 'This account 
 
 export function account(user, includeRole = false) {
   const view = { id: user.id ?? String(user._id), username: user.username, ratings: user.ratings, stats: user.stats };
-  if (includeRole) view.role = user.role;
+  if (includeRole) Object.assign(view, { role: user.role, isDemo: Boolean(user.isDemo) });
   return view;
 }
 
-export function createAuth(config, revokeSockets, onRegister) {
+export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
   async function identify(token) {
     if (typeof token !== 'string' || !token || token.length > 4096) throw unauthorized();
     let claims;
@@ -51,8 +52,9 @@ export function createAuth(config, revokeSockets, onRegister) {
       }).lean(),
       User.findById(claims.sub),
     ]);
-    if (user?.isBanned) throw banned();
-    if (!session || !user) throw unauthorized();
+    if (!user || user.role === 'DELETED') throw unauthorized();
+    if (user.isBanned) throw banned();
+    if (!session || (session.sessionVersion ?? 0) !== user.sessionVersion) throw unauthorized();
     return { user, sessionId: session._id, token };
   }
 
@@ -82,6 +84,7 @@ export function createAuth(config, revokeSockets, onRegister) {
     const refreshToken = newRefreshToken();
     const session = await Login.create({
       _id: randomUUID(), userId: user.id, accessId: randomUUID(),
+      sessionVersion: user.sessionVersion,
       refreshHash: hashToken(refreshToken), expiresAt: new Date(Date.now() + sessionLifetime),
     });
     return tokens(user, session, refreshToken);
@@ -105,7 +108,7 @@ export function createAuth(config, revokeSockets, onRegister) {
       username: input.username, usernameKey: input.username.toLowerCase(),
       email: input.email, passwordHash: await bcrypt.hash(input.password, 12),
     });
-    onRegister?.();
+    publicCache.invalidate('leaderboard');
     ok(res, await issue(user), 201);
   };
   routes.post(['/register', '/signup'], signUp);
@@ -146,7 +149,7 @@ export function createAuth(config, revokeSockets, onRegister) {
     }, { returnDocument: 'after' });
     if (!session) throw unauthorized();
     const user = await User.findById(session.userId);
-    if (!user) throw unauthorized();
+    if (!user || user.role === 'DELETED' || (session.sessionVersion ?? 0) !== user.sessionVersion) throw unauthorized();
     if (user.isBanned) throw banned();
     revokeSockets(session.id);
     ok(res, tokens(user, session, nextToken));
@@ -157,5 +160,7 @@ export function createAuth(config, revokeSockets, onRegister) {
     revokeSockets(req.auth.sessionId);
     ok(res, { signedOut: true });
   });
-  return { routes, identify, required, player: restrict('PLAYER'), admin: restrict('ADMIN') };
+  const player = restrict('PLAYER');
+  addAccountRoutes(routes, { config, required, player, disconnectUser, publicCache, email, password, hashToken });
+  return { routes, identify, required, player, admin: restrict('ADMIN') };
 }

@@ -161,6 +161,10 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     if (query.search) {
       const opponents = await matchingPlayerIds(query.search);
       if ('stockfish'.includes(query.search.toLowerCase())) opponents.push('AI');
+      if ('deleted player'.includes(query.search.toLowerCase())) {
+        const deleted = await User.find({ role: 'DELETED' }).select('_id').lean();
+        opponents.push(...deleted.map(player => String(player._id)));
+      }
       sides = [
         { white: user.id, black: { $in: opponents } },
         { black: user.id, white: { $in: opponents } },

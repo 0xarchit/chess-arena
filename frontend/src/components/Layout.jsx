@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { useChessSoundPreference } from '../hooks/chessSounds.js'
 import { ArenaMark, PlayerAvatar } from './ArenaIdentity.jsx'
+import { USE_MOCK } from '../api/client.js'
 import '../styles/arena.css'
 
 const routes = [
@@ -81,6 +82,7 @@ export default function Layout() {
           <input type="checkbox" checked={soundEnabled} onChange={(event) => setSoundEnabled(event.target.checked)} />
         </label>
         {user && <button className="btn ghost arena-icon-copy" type="button" onClick={() => { settings.current.close(); logout() }}><LogOut />Sign out</button>}
+        {user && !user.isDemo && !USE_MOCK && <Link className="btn ghost" to="/account" onClick={() => settings.current.close()}>Manage account</Link>}
       </dialog>
     </div>
   )

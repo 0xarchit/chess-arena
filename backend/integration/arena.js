@@ -6,7 +6,7 @@ import mongoose from 'mongoose';
 import { io } from 'socket.io-client';
 import { createArena } from '../src/app.js';
 import { readConfig } from '../src/config.js';
-import { Game, connectDb, ModerationAudit, User } from '../src/db.js';
+import { Game, connectDb, ModerationAudit, Rating, User } from '../src/db.js';
 import { migrateDemoAdmin } from '../src/demo-admin.js';
 
 const database = process.env.TEST_MONGO_URI;
@@ -37,6 +37,7 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const config = readConfig({
     MONGO_URI: uri.href, JWT_SECRET: 'integration-test-secret-with-32-characters', ABORT_WINDOW_MS: '3000', ANALYSIS_DEPTH: '5',
     DEMO_PASSWORD: randomUUID(),
+    MAILEROO_API_KEY: randomUUID(), MAILEROO_SENDER: 'no-reply@example.test',
   });
   await connectDb(config.MONGO_URI);
   const arena = createArena(config);
@@ -441,4 +442,86 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await request('/auth/logout', { method: 'POST', token: fresh.accessToken })).status, 200);
   assert.equal((await request('/auth/me', { token: fresh.accessToken })).status, 401);
   assert.equal((await rotate(fresh.refreshToken)).status, 401);
+
+  const owner = await register('account_owner');
+  const opponent = await register('account_opponent');
+  const ownerSocket = await connect(owner.accessToken);
+  const outbound = [];
+  const originalFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    if (url !== 'https://smtp.maileroo.com/api/v2/emails') return originalFetch(url, options);
+    outbound.push({ method: options.method, key: options.headers['X-Api-Key'], body: JSON.parse(options.body) });
+    return Promise.resolve(Response.json({ success: true, data: { reference_id: '1234567890abcdef12345678' } }));
+  });
+  const requestEmail = email => request('/auth/recovery/email', { method: 'POST', body: { email } });
+  assert.deepEqual((await request('/auth/recovery/options')).body.data, { email: true });
+  const unknownEmail = await requestEmail('unknown@example.test');
+  assert.equal(unknownEmail.status, 202);
+  assert.equal(outbound.length, 0);
+  assert.deepEqual(await requestEmail('account_owner@example.test'), unknownEmail);
+  assert.deepEqual(await requestEmail('account_owner@example.test'), unknownEmail);
+  assert.equal(outbound.length, 1);
+  assert.equal(outbound[0].method, 'POST');
+  assert.equal(outbound[0].key, config.MAILEROO_API_KEY);
+  const email = outbound[0].body;
+  assert.deepEqual(email.from, { address: config.MAILEROO_SENDER, display_name: 'Chess Arena' });
+  assert.deepEqual(email.to, { address: 'account_owner@example.test' });
+  assert.equal(email.tracking, false);
+  const emailCode = /: ([\w-]{32})\n/.exec(email.plain)?.[1];
+  assert.ok(emailCode);
+
+  const game = await arena.games.create({
+    first: owner.user.id, second: opponent.user.id, colour: 'w', label: '3+2', mode: 'MATCHMAKING', rated: true,
+  });
+  await arena.games.join(game.id, owner.user.id);
+  await arena.games.join(game.id, opponent.user.id);
+  await arena.games.move(game.id, owner.user.id, { uci: 'e2e4', moveNo: 1 });
+  await arena.games.action(game.id, owner.user.id, 'resign');
+  const opponentRating = await Rating.findOne({ gameId: game.id, userId: opponent.user.id }).lean();
+  const originalPassword = 'demo-password';
+  const recovery = await request('/auth/recovery/code', {
+    method: 'POST', token: owner.accessToken, body: { password: originalPassword },
+  });
+  assert.equal(recovery.status, 200);
+  const beforeReset = event(ownerSocket, 'disconnect');
+  const password = randomUUID();
+  const resetPassword = (code, secret = password) => request('/auth/recovery/reset', {
+    method: 'POST', body: { code, password: secret },
+  });
+  assert.equal((await resetPassword(emailCode)).status, 200);
+  await beforeReset;
+  assert.equal((await resetPassword(emailCode)).status, 400);
+  assert.equal((await resetPassword(recovery.body.data.code)).status, 400);
+  assert.equal((await rotate(owner.refreshToken)).status, 401);
+  const relog = secret => request('/auth/login', {
+    method: 'POST', body: { email: 'account_owner@example.test', password: secret },
+  });
+  assert.equal((await relog(originalPassword)).status, 401);
+  const afterEmailReset = (await relog(password)).body.data;
+  const newRecovery = await request('/auth/recovery/code', {
+    method: 'POST', token: afterEmailReset.accessToken, body: { password },
+  });
+  const newPassword = randomUUID();
+  assert.equal((await resetPassword(newRecovery.body.data.code, newPassword)).status, 200);
+  assert.equal((await resetPassword(newRecovery.body.data.code, newPassword)).status, 400);
+  const loggedIn = (await relog(newPassword)).body.data;
+  const otherSession = (await relog(newPassword)).body.data;
+  const signedOut = event(await connect(otherSession.accessToken), 'disconnect');
+  assert.equal((await request('/auth/logout-all', { method: 'POST', token: loggedIn.accessToken })).status, 200);
+  await signedOut;
+  assert.equal((await rotate(otherSession.refreshToken)).status, 401);
+  const { accessToken } = (await relog(newPassword)).body.data;
+  const exported = await request('/auth/account/export', { token: accessToken });
+  assert.equal(exported.status, 200);
+  assert.equal(exported.body.account.email, 'account_owner@example.test');
+  assert.equal(exported.body.account.passwordHash, undefined);
+  assert.equal(exported.body.games.length, 1);
+  assert.equal(exported.body.ratingHistory.length, 1);
+  const deleteAccount = password => request('/auth/account', { method: 'DELETE', token: accessToken, body: { password } });
+  assert.equal((await deleteAccount(originalPassword)).status, 403);
+  assert.equal((await deleteAccount(newPassword)).status, 200);
+  assert.equal((await request('/users/account_owner')).status, 404);
+  assert.equal((await request('/auth/me', { token: accessToken })).status, 401);
+  assert.match((await request(`/games/${game.id}/pgn`)).body, /\[White "Deleted player"\]/);
+  assert.deepEqual(await Rating.findOne({ gameId: game.id, userId: opponent.user.id }).lean(), opponentRating);
 });

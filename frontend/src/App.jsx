@@ -15,6 +15,8 @@ import AiPlay from './pages/AiPlay.jsx'
 import GameReview from './pages/GameReview.jsx'
 import Admin from './pages/Admin.jsx'
 import NotImplemented from './pages/NotImplemented.jsx'
+import PlayerAccount from './pages/PlayerAccount.jsx'
+import RecoverAccount from './pages/RecoverAccount.jsx'
 
 export default function App() {
   const { user, restoring } = useSession()
@@ -26,6 +28,8 @@ export default function App() {
         <Route path="/login" element={<Login key="player" />} />
         <Route path="/admin/login" element={<Login key="admin" admin />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/recover" element={<RecoverAccount />} />
+        <Route path="/account" element={<RequireAuth><PlayerAccount /></RequireAuth>} />
         <Route path="/u/:username" element={<Profile />} />
         <Route path="/leaderboard" element={<Leaderboard />} />
         <Route path="/join/:token" element={<JoinChallenge />} />
