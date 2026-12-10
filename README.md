@@ -6,7 +6,7 @@ Play rated chess online, take on Stockfish in your browser, or follow a live gam
 
 **[Play online](https://go.0xarchit.is-a.dev/chess-arena-live) · [Watch the demo](https://go.0xarchit.is-a.dev/chess-arena-ytvideo)**
 
-[Run locally](#run-locally) · [Demo accounts](#demo-accounts) · [Standalone AI demo](localai/README.md#run-the-browser-demo) · [API documentation](#api-documentation) · [Deployment](#deployment) · [Contributing](#contributing)
+[Tech stack](#tech-stack) · [Run locally](#run-locally) · [Demo accounts](#demo-accounts) · [Standalone AI demo](localai/README.md#run-the-browser-demo) · [API documentation](#api-documentation) · [Deployment](#deployment) · [Contributing](#contributing)
 
 ## Features
 
@@ -106,24 +106,322 @@ Create a separate administrator for report decisions, bans, and rating reversals
 3. Make a move as White. Refresh either window to see the board, move list, and clocks restored. A third, signed-out window can follow the game at `/watch/<game-id>`.
 4. Finish the game and open its review from game history. For a solo session, choose **Play vs AI** in the lobby.
 
-## Architecture
+## Tech stack
 
-The browser submits each move with its expected ply number. The server checks the turn, position, and clock, saves the move, then broadcasts it to players and spectators. Reconnecting clients receive a fresh snapshot. During AI play a browser worker searches one position for a reply. During review a server subprocess evaluates every position and caches the results.
+| Area | Technology | How Chess Arena uses it |
+| --- | --- | --- |
+| Frontend | React 18, React Router 6, Vite 5, Three.js | Game, lobby, review, and moderation screens. Three.js renders the landing-page chess set. |
+| API and realtime | Node.js 24, Express 5, Socket.IO 4, Zod | REST endpoints, authenticated game rooms, matchmaking, and payload validation. |
+| Chess rules | chess.js 1.4 | Server-side move validation, position replay, draw detection, and PGN export. |
+| Chess engine | Stockfish 19 Lite, WebAssembly, Web Workers, UCI | Browser search for AI moves and hints. A server subprocess evaluates completed games for review. |
+| Identity | JWT, bcryptjs, `logins` collection | Signed access tokens, hashed passwords, and rotating refresh tokens. |
+| Persistence | MongoDB Atlas, Mongoose 9 | Game snapshots, clock deadlines, Elo history, moderation audits, and review jobs. |
+| Public read cache | Aiven for Valkey, @redis/client | Optional short-lived cache for common lobby and leaderboard queries. |
+| Recovery and coaching | Maileroo, optional OpenAI-compatible API | Sends password-reset emails and can explain moves using Stockfish analysis. |
+| Observability | OpenTelemetry, Grafana Cloud | Exports move acknowledgement times, matchmaking waits, review backlog, and errors when configured. |
+| Hosting and releases | Docker, GitHub Actions, GitHub Container Registry, Railway | Builds and verifies tagged images. Railway serves the built frontend and API from the same container. |
+| Backups | GitHub Actions, age, Backblaze B2, Healthchecks.io | Encrypts database snapshots, runs an isolated restore drill, and reports each job's outcome. |
+
+### Technical details
+
+- **Server authority.** Moves carry a UCI move, the expected ply, and a position revision that changes after a takeback. The server checks whose turn it is and computes time from its own clock. Reconnecting clients receive the current FEN, moves, and clocks. PGNs are generated from recorded game data.
+- **Session and role checks.** The API checks the current session and role behind each access token. Moderation decisions and their audit entries are committed together. The demo admin has read-only access to sample data.
+- **Local search and durable reviews.** The browser sends the current FEN and search level to Stockfish. Hints highlight the suggested squares. Review jobs persist in MongoDB and can be reclaimed when their lease expires.
+- **Single-instance operation.** Matchmaking and socket presence live in the server process. Game state and deadlines survive restarts in MongoDB. If Valkey is unavailable, public reads fall back to MongoDB.
+
+[Frontend](frontend/README.md) · [Backend](backend/README.md) · [Standalone browser engine](localai/README.md)
+
+<details>
+<summary>Architecture and diagrams</summary>
+
+### Data-flow diagrams (DFDs)
+
+#### Level 0 · System context
 
 ```mermaid
 flowchart LR
-    Browser["React app"] <-->|"REST and Socket.IO"| Server["Node.js / Express"]
-    Browser <-->|"Find a move"| Worker["Stockfish WASM Web Worker"]
-    Server <-->|"Games, ratings and sessions"| Mongo[("MongoDB")]
-    Server <-->|"Post-game analysis"| Engine["Stockfish subprocess"]
-    Server -->|"Optional move explanations"| Coach["OpenAI-compatible provider"]
+    accTitle: Chess Arena system context
+    accDescr: Players, spectators, and moderators exchange data with Chess Arena. Maileroo delivers recovery emails to a player's inbox.
+    Player["Player"]
+    Spectator["Spectator"]
+    Moderator["Moderator"]
+    Arena(("0. Chess Arena"))
+    Mail["Maileroo"]
+
+    Player -->|"Sign-in, moves, requests and reports"| Arena
+    Arena -->|"Tokens, game state and reviews"| Player
+    Spectator -->|"Watch request"| Arena
+    Arena -->|"Public board, clocks and result"| Spectator
+    Moderator -->|"Sign-in and moderation decisions"| Arena
+    Arena -->|"Reports, evidence and outcomes"| Moderator
+    Arena -->|"Reset email recipient and code"| Mail
+    Mail -->|"Recovery email"| Player
 ```
 
-| Directory | Stack and responsibility |
-| --- | --- |
-| [frontend/](frontend/README.md) | React, React Router, and Vite for the playing interface. Three.js renders the landing-page chess set. |
-| [backend/](backend/README.md) | Express and Socket.IO for HTTP and live events, chess.js for move legality, and Mongoose for persistence. |
-| [localai/](localai/README.md) | The browser engine and its standalone demo. To try the engine by itself, run `npm ci` and `npm run dev` in this directory, then open http://127.0.0.1:4175. |
+#### Level 1 · Application data flows
+
+The data stores below group MongoDB collections by responsibility. [Database models](backend/src/db.js)
+
+```mermaid
+flowchart TB
+    accTitle: Chess Arena level one data flow
+    accDescr: The account, game, review, and moderation processes read and write their respective MongoDB documents.
+    Player["Player"]
+    Spectator["Spectator"]
+    Moderator["Moderator"]
+    Mail["Maileroo"]
+    Identity("1. Accounts and sessions")
+    Play("2. Live play and spectating")
+    Review("3. Game review")
+    Moderation("4. Moderation")
+    Accounts[("D1 Users and sessions")]
+    Games[("D2 Games, chat and rating history")]
+    Reviews[("D3 Review jobs and analysis")]
+    Reports[("D4 Reports and moderation audits")]
+
+    Player <-->|"Sign-in, reset, tokens"| Identity
+    Moderator <-->|"Sign-in and tokens"| Identity
+    Identity <-->|"Accounts and sessions"| Accounts
+    Identity -->|"Recipient and code"| Mail
+    Mail -->|"Recovery email"| Player
+    Player <-->|"Queue, moves, snapshots"| Play
+    Spectator <-->|"Watch and live state"| Play
+    Play <-->|"Moves, clocks, ratings"| Games
+    Play <-->|"Player ratings and stats"| Accounts
+    Player <-->|"Request, progress, review"| Review
+    Games -->|"Recorded positions"| Review
+    Review <-->|"Jobs and results"| Reviews
+    Player -->|"Player report"| Moderation
+    Moderator <-->|"Reports and decisions"| Moderation
+    Moderation <-->|"Reports and audits"| Reports
+    Moderation <-->|"Flags, bans, sessions"| Accounts
+    Moderation <-->|"Evidence and voids"| Games
+```
+
+### High-level design (HLD)
+
+#### Application components
+
+```mermaid
+flowchart TB
+    accTitle: Chess Arena application components
+    accDescr: The React app runs a Stockfish worker in the browser. One Railway container hosts the API, Socket.IO, game logic, and review runner.
+    subgraph Browser["Browser"]
+        UI["React app"]
+        LocalEngine["Stockfish WASM Web Worker"]
+        UI <-->|"FEN and best move"| LocalEngine
+    end
+
+    subgraph Railway["Railway · one Docker container"]
+        HTTP["Express API and static assets"]
+        Realtime["Socket.IO, matchmaking and presence"]
+        Game["Game service and clock deadlines"]
+        Review["Review runner"]
+        Engine["Stockfish subprocess"]
+        HTTP --> Game
+        Realtime --> Game
+        HTTP --> Review
+        Review <-->|"UCI commands and evaluations"| Engine
+    end
+
+    Atlas[("MongoDB Atlas")]
+    Valkey[("Aiven for Valkey")]
+    UI <-->|"HTTPS"| HTTP
+    UI <-->|"Socket.IO events"| Realtime
+    HTTP <-->|"Accounts, sessions and moderation"| Atlas
+    Game <-->|"Moves, clocks and ratings"| Atlas
+    Review <-->|"Review jobs and results"| Atlas
+    HTTP <-->|"Cached public reads"| Valkey
+```
+
+#### Releases, backups, and monitoring
+
+```mermaid
+flowchart TB
+    accTitle: Chess Arena deployment and recovery
+    accDescr: GitHub Actions publishes tagged images, stores encrypted backups in B2, and runs a restore drill with disposable MongoDB.
+    Git["GitHub repository"]
+    CI["GitHub Actions CI"]
+    GHCR["GitHub Container Registry"]
+    Railway["Railway service"]
+    Atlas[("MongoDB Atlas")]
+    Grafana["Grafana Cloud"]
+    Backup["Nightly backup job"]
+    B2[("Private Backblaze B2 bucket")]
+    Drill["Monthly restore drill"]
+    Disposable[("Disposable MongoDB replica set")]
+    Checks["Healthchecks.io"]
+
+    Git -->|"Version tag"| CI
+    CI -->|"Verified container image"| GHCR
+    GHCR -->|"Selected release image"| Railway
+    Railway <-->|"Application data"| Atlas
+    Railway -->|"OTLP metrics and errors"| Grafana
+    Atlas -->|"Read-only snapshot"| Backup
+    Backup -->|"age-encrypted archive"| B2
+    B2 -->|"Latest verified archive"| Drill
+    Drill -->|"Restore and verify game and ratings"| Disposable
+    Backup -->|"Job outcome"| Checks
+    Drill -->|"Job outcome"| Checks
+```
+
+### Low-level design (LLD)
+
+#### Rated multiplayer move
+
+```mermaid
+sequenceDiagram
+    accTitle: Rated multiplayer move
+    accDescr: A move is validated and committed before Socket.IO broadcasts it. Completing a rated game saves its Elo changes in the same transaction.
+    participant Player as Player
+    participant Socket as Socket.IO
+    participant Game as Game service
+    participant DB as MongoDB
+    participant Room as Other clients
+
+    Player->>Socket: game:move<br/>gameId, uci, moveNo, positionRevision
+    Socket->>Game: Move and authenticated player
+    Game->>DB: Read game in a transaction
+    Game->>Game: Check clock, turn, ply,<br/>revision and move legality
+    alt Clock deadline already passed
+        Game->>DB: Commit timeout and ratings
+        Game->>Socket: Publish the result
+        Socket-->>Room: game:over
+        Socket-->>Player: GAME_OVER
+    else Illegal move or stale position
+        Game-->>Socket: Return validation error
+        Socket-->>Player: Reject move
+    else Valid move before the deadline
+        Game->>DB: Save move, FEN,<br/>clocks and deadline
+        opt Rated game finishes
+            Game->>DB: Save result, ratings<br/>and Elo history
+        end
+        DB-->>Game: Commit transaction
+        Game->>Socket: Publish committed update
+        Socket-->>Room: game:moved
+        opt Game finishes
+            Socket-->>Room: game:over
+        end
+        Socket-->>Player: Accepted ply
+    end
+```
+
+#### Browser Stockfish search
+
+```mermaid
+sequenceDiagram
+    accTitle: Browser Stockfish search
+    accDescr: The browser searches for AI replies and hints. The game API validates and saves opponent moves.
+    participant UI as AI game page
+    participant Engine as Stockfish worker
+    participant API as Game API
+
+    UI->>Engine: Search with FEN and level
+    Engine-->>UI: bestmove
+    alt AI opponent turn
+        UI->>API: POST /api/v1/games/ai/:id/moves<br/>with uci and moveNo
+        API->>API: Validate and save move
+        API-->>UI: Updated game snapshot
+    else Player requests a hint
+        UI->>UI: Highlight the suggested squares
+    end
+```
+
+#### Post-game analysis
+
+```mermaid
+sequenceDiagram
+    accTitle: Post-game analysis
+    accDescr: The review API looks up saved analyses or queues work. The runner leases the job, evaluates recorded positions, and persists the result.
+    participant Client as Browser
+    participant API as Review API
+    participant DB as MongoDB
+    participant Runner as Review runner
+    participant Engine as Stockfish
+
+    Client->>API: POST /api/v1/games/:id/analysis
+    API->>DB: Check game and saved analysis
+    alt Analysis exists
+        API-->>Client: 200 with analysis
+    else Review needs work
+        API->>DB: Find or enqueue a review job
+        API-->>Client: 202 with job status
+        Runner->>DB: Claim job with a lease
+        loop Each recorded position
+            Runner->>Engine: Search at review depth
+            Engine-->>Runner: Evaluation and best line
+            opt Progress update due
+                Runner->>DB: Save progress and renew lease
+            end
+        end
+        Runner->>DB: Save analysis and remove job<br/>in one transaction
+        Client->>API: GET /api/v1/games/:id/analysis
+        API-->>Client: 200 with evaluations,<br/>classifications and accuracy
+    end
+```
+
+#### Core MongoDB documents
+
+Each game embeds its moves and both clock values. A seat holds a player ID or the literal `AI` in an unrated AI game. The diagram shows the relationships used for play and review. [Full schemas](backend/src/db.js)
+
+```mermaid
+erDiagram
+    accTitle: Core Chess Arena MongoDB documents
+    accDescr: Users have sessions and rating history. Games embed their moves and clocks, and can have a saved analysis and review jobs.
+    USER ||..o{ LOGIN : has
+    USER }|..o{ GAME : plays
+    USER ||..o{ RATING_HISTORY : earns
+    GAME ||..o{ RATING_HISTORY : records
+    GAME ||..o| ANALYSIS : has
+    GAME ||..o{ REVIEW_JOB : queues
+
+    USER {
+        ObjectId _id PK
+        string usernameKey UK
+        string role
+        object ratings
+    }
+    LOGIN {
+        string _id PK
+        string userId FK
+        date expiresAt
+    }
+    GAME {
+        ObjectId _id PK
+        string white
+        string black
+        string status
+        boolean rated
+        string fen
+        object[] moves
+        object clocks
+        date deadlineAt
+    }
+    RATING_HISTORY {
+        ObjectId _id PK
+        string gameId FK
+        string userId FK
+        string category
+        int rating
+        int delta
+    }
+    ANALYSIS {
+        ObjectId _id PK
+        string gameId FK, UK
+        object[] evals
+        object[] classifications
+        object accuracy
+    }
+    REVIEW_JOB {
+        string _id PK
+        string gameId FK
+        string status
+        string lease
+        date dueAt
+    }
+```
+
+</details>
 
 ## API documentation
 
