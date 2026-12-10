@@ -216,6 +216,8 @@ function Match({ id, spectator }) {
   const opponent = game.colour === 'w' ? game.black : game.white
   const liveTurn = !spectator && game.status === 'ACTIVE' && game.turn === game.colour
   const canMove = liveTurn && ready && !position.viewingHistory
+  const canQueue = !spectator && game.colour && game.status === 'ACTIVE' &&
+    !liveTurn && ready && !position.viewingHistory
   const canTakeback = game.status === 'ACTIVE' && !game.rated && game.moveNo > 0
   const takebackOffer = game.takebackOffer
   const opponentClaim = game.opponentDisconnectedAt ? new Date(game.opponentDisconnectedAt).getTime() + 60000 : null
@@ -223,6 +225,7 @@ function Match({ id, spectator }) {
 
   function selectPosition(ply) {
     const next = Math.max(0, Math.min(ply, position.total))
+    if (next < position.total) room.cancelPremove()
     setCursor(next === position.total ? null : next)
   }
 
@@ -260,7 +263,22 @@ function Match({ id, spectator }) {
               <BoardTools settings={settings} setSettings={setSettings} onFlip={() => setOrientation(!flipped)} />
             </div>
             <BoardTable game={game} position={position} settings={settings} canMove={canMove}
-              pending={room.pending} move={room.move} flipped={flipped} animationKey={game.snapshotVersion} />
+              pending={room.pending} move={room.move} flipped={flipped} animationKey={game.snapshotVersion}
+              premove={{
+                premoveColour: canQueue ? game.colour : undefined,
+                queuedMove: room.queuedMove,
+                onPremove: room.queuePremove,
+                onCancelPremove: room.cancelPremove,
+              }} />
+            {room.queuedMove && (
+              <div className={styles.boardTop}>
+                <span className={styles.boardStatus} role="status">
+                  Premove {room.queuedMove.from}–{room.queuedMove.to}
+                  {room.queuedMove.promotion && `=${room.queuedMove.promotion.toUpperCase()}`}
+                </span>
+                <button className="btn ghost" type="button" onClick={room.cancelPremove}>Cancel premove</button>
+              </div>
+            )}
             <PlaybackBar position={position} ended={final} selectPosition={selectPosition} liveTurn={liveTurn} />
           </div>
         </div>
