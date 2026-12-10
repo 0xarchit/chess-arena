@@ -1,0 +1,119 @@
+name: Encrypted database backups
+
+on:
+  schedule:
+    - cron: '37 2 * * *'
+    - cron: '19 4 1 * *'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Backup or restore drill
+        type: choice
+        default: backup
+        options: [backup, restore]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atlas-backups
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: vars.BACKUPS_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event.schedule == '37 2 * * *' || inputs.operation == 'backup')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: backups
+    env:
+      CHECK_URL: ${{ secrets.BACKUP_CHECK_URL }}
+    steps:
+      - name: Notify backup start
+        run: curl -fsS --max-time 10 -o /dev/null "${CHECK_URL%/}/start" || true
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --omit=dev --prefix backend
+      - run: sudo apt-get install -y age
+      - name: Grant the runner temporary Atlas access
+        run: node backend/scripts/allow-backup-runner.js
+        env:
+          ATLAS_PROJECT_ID: ${{ vars.ATLAS_PROJECT_ID }}
+          ATLAS_CLIENT_ID: ${{ secrets.ATLAS_CLIENT_ID }}
+          ATLAS_CLIENT_SECRET: ${{ secrets.ATLAS_CLIENT_SECRET }}
+      - name: Export and encrypt the snapshot
+        run: |
+          umask 077
+          node backend/scripts/mongo-snapshot.js export "$RUNNER_TEMP/arena-snapshot.gz"
+          age -r "$BACKUP_RECIPIENT" -o "$RUNNER_TEMP/arena-snapshot.gz.age" "$RUNNER_TEMP/arena-snapshot.gz"
+        env:
+          BACKUP_MONGO_URI: ${{ secrets.BACKUP_MONGO_URI }}
+          BACKUP_RECIPIENT: ${{ vars.BACKUP_RECIPIENT }}
+      - name: Upload and verify the encrypted snapshot
+        run: node backend/scripts/b2-backups.js upload "$RUNNER_TEMP/arena-snapshot.gz.age"
+        env:
+          B2_BUCKET_NAME: ${{ vars.B2_BUCKET_NAME }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      - name: Remove local copies and report outcome
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          rm -f "$RUNNER_TEMP/arena-snapshot.gz" "$RUNNER_TEMP/arena-snapshot.gz.age"
+          suffix=/fail
+          if [[ "$RESULT" == success ]]; then suffix=; fi
+          curl -fsS --retry 2 --max-time 10 -o /dev/null "${CHECK_URL%/}$suffix"
+
+  restore:
+    if: vars.RESTORE_DRILLS_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event.schedule == '19 4 1 * *' || inputs.operation == 'restore')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: restore-drill
+    env:
+      CHECK_URL: ${{ secrets.RESTORE_CHECK_URL }}
+      RESTORE_MONGO_URI: mongodb://127.0.0.1:27017/arena_restore_test?replicaSet=rs0
+    steps:
+      - name: Notify restore start
+        run: curl -fsS --max-time 10 -o /dev/null "${CHECK_URL%/}/start" || true
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --omit=dev --prefix backend
+      - run: sudo apt-get install -y age
+      - name: Start a disposable MongoDB replica set
+        run: |
+          docker run -d --name arena-restore --network host mongo:8.0 --replSet rs0 --bind_ip 127.0.0.1
+          timeout 60 bash -c 'until docker exec arena-restore mongosh --quiet --eval "db.adminCommand({ping: 1})" >/dev/null 2>&1; do sleep 2; done'
+          docker exec arena-restore mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})'
+          timeout 60 bash -c 'until docker exec arena-restore mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)" >/dev/null 2>&1; do sleep 2; done'
+      - name: Download the most recent verified archive
+        run: node backend/scripts/b2-backups.js download "$RUNNER_TEMP/arena-snapshot.gz.age"
+        env:
+          B2_BUCKET_NAME: ${{ vars.B2_BUCKET_NAME }}
+          B2_KEY_ID: ${{ secrets.B2_RESTORE_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_RESTORE_APPLICATION_KEY }}
+      - name: Decrypt and verify the restore
+        run: |
+          umask 077
+          printf '%s\n' "$BACKUP_RESTORE_IDENTITY" > "$RUNNER_TEMP/arena-restore-key"
+          age -d -i "$RUNNER_TEMP/arena-restore-key" -o "$RUNNER_TEMP/arena-snapshot.gz" "$RUNNER_TEMP/arena-snapshot.gz.age"
+          node backend/scripts/mongo-snapshot.js restore "$RUNNER_TEMP/arena-snapshot.gz"
+        env:
+          BACKUP_RESTORE_IDENTITY: ${{ secrets.BACKUP_RESTORE_IDENTITY }}
+      - name: Remove local copies and report outcome
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          rm -f "$RUNNER_TEMP/arena-restore-key" "$RUNNER_TEMP/arena-snapshot.gz" "$RUNNER_TEMP/arena-snapshot.gz.age"
+          docker rm -f arena-restore >/dev/null 2>&1 || true
+          suffix=/fail
+          if [[ "$RESULT" == success ]]; then suffix=; fi
+          curl -fsS --retry 2 --max-time 10 -o /dev/null "${CHECK_URL%/}$suffix"

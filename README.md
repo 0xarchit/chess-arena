@@ -172,6 +172,8 @@ For a source deployment, run `npm --prefix frontend run build` followed by `npm 
 
 GitHub Actions runs the test suites and smoke-tests the container on pull requests to `main`. Pushing a version tag such as `v1.0.3` runs the same checks and publishes the verified image as `ghcr.io/0xarchit/chess-arena:<tag>`. On Render, create a Web Service from the tagged image, supply the runtime variables, and use `/health` for the service check. Private images need registry credentials. [Build workflow](.github/workflows/ci.yml)
 
+Nightly Atlas backups and a monthly restore drill can run on standard GitHub runners. [Backup setup](backend/README.md#backups-and-restore)
+
 ### Configuration
 
 | Setting | When to change it |
