@@ -16,6 +16,7 @@ const user = new Schema({
   email: { type: String, required: true, unique: true, select: false },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['PLAYER', 'ADMIN', 'DEMO_ADMIN'], default: 'PLAYER' },
+  isDemo: { type: Boolean, default: false },
   isBanned: { type: Boolean, default: false },
   flagged: { type: Boolean, default: false },
   ratings: Object.fromEntries(categories.map(key => [key, { type: Number, default: 1200 }])),

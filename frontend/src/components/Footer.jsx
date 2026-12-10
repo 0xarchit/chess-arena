@@ -25,7 +25,7 @@ export default function Footer() {
           <div className="footer-col">
             <h3>Demo</h3>
             <p className="footer-note">
-              Sign in with <code>riya</code> / <code>Demo@1234</code>.
+              <Link to="/login">Choose a demo player</Link>
             </p>
           </div>
         )}

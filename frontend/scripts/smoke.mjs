@@ -24,7 +24,7 @@ async function t(method, path, body, auth = false) {
 store.clear()
 
 // login demo user
-const login = await t('POST', '/auth/login', { username: 'riya', password: 'Demo@1234' })
+const login = await t('POST', '/auth/demo', { account: 'riya' })
 token = login.accessToken
 
 await t('GET', '/auth/me', null, true)
