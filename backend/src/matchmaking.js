@@ -14,7 +14,28 @@ export function createQueue(games, notify) {
     return pending;
   }
 
-  async function match() {
+  // Count distinct queued players for the selected format. Spectators, idle
+  // players and extra tabs belonging to the same account cannot be opponents.
+  const poolKey = entry => `${entry.timeControl}/${entry.rated}`;
+  function reportWaiting(joiningSocket) {
+    const sizes = new Map();
+    for (const entry of waiting.values()) {
+      const key = poolKey(entry);
+      sizes.set(key, (sizes.get(key) ?? 0) + 1);
+    }
+    for (const entry of waiting.values()) {
+      const otherPlayers = sizes.get(poolKey(entry)) - 1;
+      const changed = entry.otherPlayers !== otherPlayers;
+      entry.otherPlayers = otherPlayers;
+      for (const id of entry.sockets) {
+        if (changed || id === joiningSocket) notify(id, 'queue:state', {
+          queued: true, since: entry.since, rated: entry.rated, timeControl: entry.timeControl, otherPlayers,
+        });
+      }
+    }
+  }
+
+  async function match(joiningSocket) {
     const now = Date.now();
     const pool = [...waiting.values()];
     for (const first of pool) {
@@ -46,6 +67,7 @@ export function createQueue(games, notify) {
         gameId: game.id, colour: firstWhite ? 'b' : 'w', opponent: { username: first.username, rating: first.rating },
       });
     }
+    if (joiningSocket || pool.length !== waiting.size) reportWaiting(joiningSocket);
   }
   return {
     join: (entry, socketId) => run(async () => {
@@ -53,16 +75,27 @@ export function createQueue(games, notify) {
       if (current && current.timeControl === entry.timeControl && current.rated === entry.rated) {
         current.sockets.add(socketId);
       } else {
+        for (const id of current?.sockets ?? []) {
+          if (id !== socketId) notify(id, 'queue:state', { queued: false });
+        }
         waiting.set(entry.userId, { ...entry, since: Date.now(), sockets: new Set([socketId]) });
       }
-      const queued = waiting.get(entry.userId);
-      notify(socketId, 'queue:state', { queued: true, since: queued.since, timeControl: queued.timeControl, rated: queued.rated });
-      await match();
+      try {
+        await match(socketId);
+      } catch (error) {
+        const queued = waiting.get(entry.userId);
+        if (queued) {
+          queued.sockets.delete(socketId);
+          if (!queued.sockets.size) waiting.delete(entry.userId);
+        }
+        reportWaiting();
+        throw error;
+      }
       return { queued: waiting.has(entry.userId) };
     }),
     leave: (userId, socketId, disconnecting = false) => run(() => {
       const entry = waiting.get(userId);
-      if (!entry) return { queued: false };
+      if (!entry?.sockets.has(socketId)) return { queued: false, left: false };
       if (disconnecting) {
         entry.sockets.delete(socketId);
         if (!entry.sockets.size) waiting.delete(userId);
@@ -70,7 +103,8 @@ export function createQueue(games, notify) {
         waiting.delete(userId);
         for (const id of entry.sockets) notify(id, 'queue:state', { queued: false });
       }
-      return { queued: false };
+      if (!waiting.has(userId)) reportWaiting();
+      return { queued: false, left: true };
     }),
     tick: () => run(match),
   };

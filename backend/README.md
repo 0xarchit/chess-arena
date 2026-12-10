@@ -54,8 +54,8 @@ Connect to the API origin with `auth: { token: accessToken }`. Anonymous connect
 | Direction | Event | Payload or behavior |
 | --- | --- | --- |
 | Client → server | `queue:join` | `{ timeControl, rated }`. |
-| Client → server | `queue:leave` | `{}`. |
-| Server → client | `queue:state` | `{ queued, since?, timeControl?, rated? }`. |
+| Client → server | `queue:leave` | `{}`. The acknowledgement includes `{ queued: false, left }`. When the match was already made, `left` is false and the client opens the game. |
+| Server → client | `queue:state` | `{ queued, since?, timeControl?, rated?, otherPlayers? }`. While queued, `otherPlayers` counts other accounts searching the same format and rated setting. Zero means the server keeps the request open for a future opponent. |
 | Server → client | `queue:suggestion` | `{ kind: "PLAY_AI" }` after 60 seconds. |
 | Server → client | `match:found` | `{ gameId, colour, opponent?, rematchOf? }`. |
 | Client → server | `game:join`, `game:leave` | `{ gameId }`. Join again on reconnect. AI game owners can subscribe for state, moves and timeouts. AI game moves still use REST. |
