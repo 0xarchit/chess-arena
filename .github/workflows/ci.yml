@@ -67,6 +67,8 @@ jobs:
             "$APP_IMAGE:$GITHUB_SHA"
           base=http://127.0.0.1:10000
           curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused "$base/health"
+          curl --fail --silent "$base/livez"
+          curl --fail --silent "$base/readyz"
           curl --fail --silent "$base/" -o /tmp/arena-index.html
           grep -q '/assets/.*\.js' /tmp/arena-index.html
           curl --fail --silent -H 'Accept: text/html' "$base/game/example" -o /tmp/arena-route.html
