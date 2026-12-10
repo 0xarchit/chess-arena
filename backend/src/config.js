@@ -12,6 +12,8 @@ const settings = z.object({
   ELO_K: z.coerce.number().int().min(1).max(100).default(32),
   ABORT_WINDOW_MS: z.coerce.number().int().min(100).default(20000),
   ANALYSIS_DEPTH: z.coerce.number().int().min(1).max(20).default(12),
+  VALKEY_URL: z.preprocess(value => value || undefined,
+    z.url().refine(value => ['redis:', 'rediss:'].includes(new URL(value).protocol)).optional()),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.preprocess(value => value || undefined,
     z.url().refine(value => new URL(value).protocol === 'https:', 'Use an HTTPS telemetry endpoint.').optional()),
   OTEL_EXPORTER_OTLP_PROTOCOL: z.string().optional(),

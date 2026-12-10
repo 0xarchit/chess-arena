@@ -201,7 +201,7 @@ export function createChallenges(games, notify) {
       return { game, inviter: challenge.from, created: true };
     });
     if (created) {
-      games.trackDeadline(game);
+      games.trackCreated(game);
       notify(inviter, 'challenge:accepted', { gameId: game.id, colour: game.white === inviter ? 'w' : 'b' });
     }
     return { gameId: game.id, colour: game.white === recipient ? 'w' : 'b' };

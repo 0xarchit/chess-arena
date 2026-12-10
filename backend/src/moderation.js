@@ -13,7 +13,7 @@ async function audit(actorId, targetType, targetId, action, detail, session) {
   await ModerationAudit.create([{ actorId, targetType, targetId, action, reason: detail, at: new Date() }], { session });
 }
 
-export function moderationRoutes(auth, games, realtime) {
+export function moderationRoutes(auth, games, realtime, publicCache) {
   const routes = Router();
   routes.use(auth.admin);
   routes.use((_req, res, next) => {
@@ -91,6 +91,7 @@ export function moderationRoutes(auth, games, realtime) {
       }
       return target;
     });
+    if (changes.isBanned !== undefined) publicCache.invalidate('leaderboard');
     if (changes.isBanned) realtime.disconnectUser(id);
     ok(res, { ...account(user, true), isBanned: user.isBanned, flagged: user.flagged });
   });

@@ -14,6 +14,7 @@ import { createChallenges } from './matchmaking.js';
 import { createRealtime } from './realtime.js';
 import { createDeadlineScheduler } from './deadlines.js';
 import { createTelemetry } from './telemetry.js';
+import { createPublicCache } from './public-cache.js';
 import { arenaRoutes } from './routes.js';
 import { ArenaError, errorHandler, notFound, ok } from './http.js';
 
@@ -25,6 +26,7 @@ export function createArena(config) {
   const app = express();
   const server = createServer(app);
   const telemetry = createTelemetry(config);
+  const publicCache = createPublicCache(config.VALKEY_URL, telemetry);
   let ready = false;
   let closing;
   app.disable('x-powered-by');
@@ -61,15 +63,24 @@ export function createArena(config) {
     new ArenaError(503, 'NOT_READY', 'The arena is not ready.')));
 
   const realtime = createRealtime(server, config, () => ready, telemetry.observe);
-  const auth = createAuth(config, realtime.disconnectSession);
-  const games = createGameService(config, realtime.publish, game => deadlines.track(game));
+  const auth = createAuth(config, realtime.disconnectSession, () => publicCache.invalidate('leaderboard'));
+  const games = createGameService(config, result => {
+    const { game, moved, started, ended, voided, takeback } = result;
+    if (game.mode !== 'AI' && (moved || started || ended || voided || takeback?.type === 'accept')) {
+      publicCache.invalidate('live');
+    }
+    if (game.rated && (ended || voided)) publicCache.invalidate('leaderboard');
+    return realtime.publish(result);
+  }, game => deadlines.track(game), game => {
+    if (game.mode !== 'AI') publicCache.invalidate('live');
+  });
   const deadlines = createDeadlineScheduler({
     load: games.loadDeadlines, expire: games.expire, observe: telemetry.observe, failure: telemetry.failure,
   });
   const queue = realtime.bind(auth, games);
   const analysis = createAnalysisService(config, telemetry);
   const challenges = createChallenges(games, realtime.notifyUser);
-  app.use('/api/v1', arenaRoutes({ auth, games, analysis, challenges, realtime, config }));
+  app.use('/api/v1', arenaRoutes({ auth, games, analysis, challenges, realtime, config, publicCache }));
   if (serveFrontend) {
     app.get(/.*/, (req, res, next) => {
       if (reservedPaths.test(req.path) || extname(req.path) || !req.accepts('html')) return next();
@@ -98,6 +109,7 @@ export function createArena(config) {
     if (closing) return closing;
     ready = false;
     clearInterval(timer);
+    publicCache.close();
     closing = (async () => {
       await realtime.io.close();
       await Promise.all([matching, deadlines.close(), realtime.drain(), analysis.drain()]);
