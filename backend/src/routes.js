@@ -47,7 +47,7 @@ function summary(game, players, viewerId) {
 export function arenaRoutes({ auth, games, analysis, challenges, realtime, config }) {
   const routes = Router();
   routes.use('/auth', auth.routes);
-  routes.use('/friends', friendRoutes(auth));
+  routes.use('/friends', friendRoutes(auth, realtime.notifyUser));
   routes.get('/platform', (req, res) => ok(res, { onlinePlayers: realtime.online() }));
 
   routes.get('/games/live', async (req, res) => {

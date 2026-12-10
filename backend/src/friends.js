@@ -22,8 +22,13 @@ function friendView(friendship, userId, player) {
   };
 }
 
-export function friendRoutes(auth) {
+export function friendRoutes(auth, notifyUser) {
   const routes = Router();
+  function notifyMembers(friendship, status) {
+    for (const userId of [friendship.first, friendship.second]) {
+      notifyUser(userId, 'friends:changed', { id: friendship.id, status });
+    }
+  }
   routes.use(auth.player);
   routes.post('/requests', async (req, res) => {
     const userId = req.auth.user.id;
@@ -36,9 +41,11 @@ export function friendRoutes(auth) {
     const pair = { first, second };
     let friendship;
     try {
-      friendship = await Friendship.findOneAndUpdate(pair, {
+      const result = await Friendship.findOneAndUpdate(pair, {
         $setOnInsert: { requestedBy: userId, status: 'PENDING', createdAt: new Date(), updatedAt: new Date() },
-      }, { upsert: true, returnDocument: 'after', timestamps: false });
+      }, { upsert: true, returnDocument: 'after', timestamps: false, includeResultMetadata: true });
+      friendship = result.value;
+      if (!result.lastErrorObject.updatedExisting) notifyMembers(friendship, 'PENDING');
     } catch (error) {
       if (error.code !== 11000) throw error;
       friendship = await Friendship.findOne(pair);
@@ -65,22 +72,25 @@ export function friendRoutes(auth) {
     const userId = req.auth.user.id;
     const id = objectId.parse(req.params.id);
     const recipient = { _id: id, ...membership(userId), requestedBy: { $ne: userId } };
-    const friendship = await Friendship.findOneAndUpdate(
+    const accepted = await Friendship.findOneAndUpdate(
       { ...recipient, status: 'PENDING' }, { $set: { status: 'ACCEPTED' } }, { returnDocument: 'after' },
-    ) ?? await Friendship.findOne({ ...recipient, status: 'ACCEPTED' });
+    );
+    const friendship = accepted ?? await Friendship.findOne({ ...recipient, status: 'ACCEPTED' });
     if (!friendship) throw notFound('Friend request not found.');
+    if (accepted) notifyMembers(accepted, 'ACCEPTED');
     const requester = await User.findById(friendship.requestedBy).select('username');
     ok(res, friendView(friendship, userId, requester));
   });
 
   routes.delete('/:id', async (req, res) => {
     const id = objectId.parse(req.params.id);
-    const { deletedCount } = await Friendship.deleteOne({
+    const removed = await Friendship.findOneAndDelete({
       _id: id,
       ...membership(req.auth.user.id),
       status: 'ACCEPTED',
     });
-    if (!deletedCount) throw notFound('Friendship not found.');
+    if (!removed) throw notFound('Friendship not found.');
+    notifyMembers(removed, 'REMOVED');
     ok(res, { id });
   });
   return routes;

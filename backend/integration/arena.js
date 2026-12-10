@@ -89,11 +89,18 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
     else assert.equal(result.body.error.code, 'WRONG_SIGN_IN');
   }
 
+  const a = await connect(alice.accessToken);
+  let b = await connect(bob.accessToken);
+  const friendUpdates = status => Promise.all([a, b].map(socket =>
+    event(socket, 'friends:changed', change => change.status === status)));
+  const pendingUpdates = friendUpdates('PENDING');
   const friendRequest = await request('/friends/requests', {
     method: 'POST', token: alice.accessToken, body: { username: 'Bob' },
   });
   assert.equal(friendRequest.status, 200);
   const friendshipId = friendRequest.body.data.id;
+  assert.deepEqual(await pendingUpdates, Array(2).fill({ id: friendshipId, status: 'PENDING' }));
+  assert.equal((await request(`/friends/${friendshipId}`, { method: 'DELETE', token: bob.accessToken })).status, 404);
   const incoming = await request('/friends?status=INCOMING', { token: bob.accessToken });
   assert.deepEqual(incoming.body.data.items.map(({ id, player }) => ({ id, player })), [
     { id: friendshipId, player: { id: alice.user.id, username: 'alice' } },
@@ -105,15 +112,32 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal(crossRequest.body.data.direction, 'INCOMING');
   const friendAccept = `/friends/requests/${friendshipId}/accept`;
   assert.equal((await request(friendAccept, { method: 'PATCH', token: alice.accessToken })).status, 404);
+  const acceptedUpdates = friendUpdates('ACCEPTED');
   const acceptedFriend = await request(friendAccept, { method: 'PATCH', token: bob.accessToken });
   assert.equal(acceptedFriend.body.data.status, 'ACCEPTED');
+  assert.deepEqual(await acceptedUpdates, Array(2).fill({ id: friendshipId, status: 'ACCEPTED' }));
   const friendRetry = await request(friendAccept, { method: 'PATCH', token: bob.accessToken });
   assert.equal(friendRetry.body.data.updatedAt, acceptedFriend.body.data.updatedAt);
   const friends = await request('/friends', { token: alice.accessToken });
   assert.deepEqual(friends.body.data.items.map(item => item.player.username), ['bob']);
 
-  const a = await connect(alice.accessToken);
-  let b = await connect(bob.accessToken);
+  const recipientFriends = await request('/friends', { token: bob.accessToken });
+  assert.deepEqual(recipientFriends.body.data.items.map(item => item.player.username), ['alice']);
+  const outsider = await register('other_player');
+  assert.equal((await request(`/friends/${friendshipId}`, { method: 'DELETE', token: outsider.accessToken })).status, 404);
+  async function removeAndCheck(id, token) {
+    const removedUpdates = friendUpdates('REMOVED');
+    assert.equal((await request(`/friends/${id}`, { method: 'DELETE', token })).status, 200);
+    assert.deepEqual(await removedUpdates, Array(2).fill({ id, status: 'REMOVED' }));
+    for (const member of [alice, bob]) {
+      assert.equal((await request('/friends', { token: member.accessToken })).body.data.total, 0);
+    }
+  }
+  await removeAndCheck(friendshipId, bob.accessToken);
+  const nextFriend = await request('/friends/requests', { method: 'POST', token: alice.accessToken, body: { username: 'bob' } });
+  const nextId = nextFriend.body.data.id;
+  assert.equal((await request(`/friends/requests/${nextId}/accept`, { method: 'PATCH', token: bob.accessToken })).status, 200);
+  await removeAndCheck(nextId, alice.accessToken);
   const spectator = await connect();
   const aMatch = event(a, 'match:found');
   const bMatch = event(b, 'match:found');
