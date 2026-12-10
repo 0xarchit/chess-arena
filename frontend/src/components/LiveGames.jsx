@@ -1,15 +1,16 @@
-import { ArrowUpRight, Eye, Swords } from 'lucide-react'
+import { ArrowUpRight, Eye } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import ChessBoard from './ChessBoard.jsx'
 import { ArenaMark, PlayerAvatar } from './ArenaIdentity.jsx'
+import QuickMatchButton from './QuickMatchButton.jsx'
 
-export default function LiveGames({ live }) {
+export default function LiveGames({ live, onFindMatch, searching }) {
   if (!live?.length) {
     return (
       <div className="arena-live-empty">
         <ArenaMark />
         <div><h3>The boards are quiet</h3><p>Live games will appear here as players take their seats.</p></div>
-        <a href="#quick-pair" className="btn ghost arena-icon-copy"><Swords /> Find a match</a>
+        {onFindMatch && <QuickMatchButton onClick={onFindMatch} searching={searching} />}
       </div>
     )
   }

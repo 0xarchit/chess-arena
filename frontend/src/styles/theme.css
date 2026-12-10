@@ -1,5 +1,6 @@
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/space-grotesk';
+@import '@fontsource/instrument-serif/latin-400-italic.css';
 
 /* Shared warm tournament palette and accessible interface defaults. */
 :root {
@@ -30,6 +31,7 @@
   --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.25);
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
   --font-display: 'Space Grotesk Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-editorial: 'Instrument Serif', Georgia, serif;
   --font-ui: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --ease-ui: 180ms cubic-bezier(.22,.75,.36,1);
 }

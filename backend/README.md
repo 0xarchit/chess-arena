@@ -54,8 +54,8 @@ Connect to the API origin with `auth: { token: accessToken }`. Anonymous connect
 | Direction | Event | Payload or behavior |
 | --- | --- | --- |
 | Client → server | `queue:join` | `{ timeControl, rated }`. |
-| Client → server | `queue:leave` | `{}`. |
-| Server → client | `queue:state` | `{ queued, since?, timeControl?, rated? }`. |
+| Client → server | `queue:leave` | `{}`. The acknowledgement includes `{ queued: false, left }`. When the match was already made, `left` is false and the client opens the game. |
+| Server → client | `queue:state` | `{ queued, since?, timeControl?, rated?, otherPlayers? }`. While queued, `otherPlayers` counts other accounts searching the same format and rated setting. Zero means the server keeps the request open for a future opponent. |
 | Server → client | `queue:suggestion` | `{ kind: "PLAY_AI" }` after 60 seconds. |
 | Server → client | `match:found` | `{ gameId, colour, opponent?, rematchOf? }`. |
 | Client → server | `game:join`, `game:leave` | `{ gameId }`. Join again on reconnect. AI game owners can subscribe for state, moves and timeouts. AI game moves still use REST. |
@@ -77,6 +77,7 @@ Connect to the API origin with `auth: { token: accessToken }`. Anonymous connect
 | Both | `chat:mute` | `{ gameId, muted }`. Mute chat on your own tabs. Your snapshots contain `chatMuted` and omit chat messages while muted. Unmuting restores the chat history. |
 | Server → client | `challenge:received`, `challenge:accepted` | Invitation or `{ gameId, colour }`. |
 | Server → client | `challenge:closed` | `{ token, status }` with `CANCELLED` or `DECLINED`. |
+| Server → client | `friends:changed` | Both players receive `{ id, status }` when a friendship is requested, accepted or removed. Status is `PENDING`, `ACCEPTED` or `REMOVED`. |
 
 Clock values are milliseconds at the given server timestamp. Animate only the side to move, and only when `clockRunning` is true. A human game's first move starts the clocks. MongoDB stores deadlines and the ticker applies timeouts without client messages. Ratings use a flat K of 32 by default. Rated game completion and voiding use MongoDB transactions. Matchmaking queues, presence notifications, and analysis scheduling assume one long-running backend instance. For deployment, point MongoDB at a replica set and authorize the frontend origin in `CLIENT_URL`.
 

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
-import { ArrowDownRight, ArrowRight, Bolt, Bot, Clock3, Eye, Radio, Swords, Timer, Zap } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Bolt, Bot, Clock3, Eye, Link2, Radio, ShieldCheck, Timer, Users, X, Zap } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { gamesApi, usersApi } from '../api/endpoints.js'
 import { ErrorState, LoadingState } from '../components/States.jsx'
 import LiveGames from '../components/LiveGames.jsx'
+import QuickMatchButton from '../components/QuickMatchButton.jsx'
 import ActiveGames from '../components/ActiveGames.jsx'
 import ChallengeCard from '../components/ChallengeCard.jsx'
 import LobbySocial from '../components/LobbySocial.jsx'
@@ -21,29 +22,37 @@ const MODES = [
 const HERO_IMAGE = `${import.meta.env.BASE_URL}arena/arena-knight.jpg`
 const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
-function ArenaHero() {
+function ArenaHero({ user, onFindMatch, searching }) {
+  const admin = user.role === 'ADMIN'
   return (
     <section className="arena-hero" aria-labelledby="arena-hero-title">
-      <img src={HERO_IMAGE} alt="" width="1536" height="1024" fetchPriority="high" />
+      <img src={HERO_IMAGE} alt="" width="1536" height="1024" fetchpriority="high" />
       <div className="arena-hero-copy">
-        <p className="arena-hero-label">ENTER THE ARENA</p>
-        <h1 id="arena-hero-title">Every move<br /> matters.</h1>
-        <p>Challenge real players, master your strategy and rise through the ranks.</p>
+        <h1 id="arena-hero-title">{admin ? 'Admin' : 'Player'} <em>lobby</em></h1>
+        {admin ? <p>Review reports and follow live games.</p> : (
+          <dl className="lobby-ratings" aria-label="Your ratings">
+            {['bullet', 'blitz', 'rapid'].map(category => (
+              <div key={category}><dt>{category}</dt><dd>{user.ratings?.[category] ?? '—'}</dd></div>
+            ))}
+          </dl>
+        )}
         <div className="arena-hero-actions">
-          <a className="btn primary arena-icon-copy" href="#quick-pair"><Swords />Find a Match <ArrowDownRight className="arena-action-arrow" /></a>
-          <Link className="btn arena-icon-copy" to="/ai"><Bot />Challenge AI</Link>
+          {admin ? <Link className="btn primary arena-icon-copy" to="/admin"><ShieldCheck />Moderation</Link> : <>
+            <QuickMatchButton onClick={onFindMatch} searching={searching} primary />
+            <Link className="btn arena-icon-copy" to="/ai"><Bot />Challenge AI</Link>
+          </>}
         </div>
       </div>
     </section>
   )
 }
 
-function ModeGrid({ ratings, queue }) {
+function ModeGrid({ ratings, onChoose, disabled }) {
   return (
     <div className="arena-mode-grid">
       {MODES.map(({ id, category, title, icon: Icon, detail, tone }) => (
         <button type="button" className="arena-mode" key={id} data-tone={tone}
-          onClick={() => queue.start(id)} disabled={!queue.ready} aria-label={`Find a rated ${id} ${title} match`}>
+          onClick={() => onChoose(id)} disabled={disabled} aria-label={`Find a rated ${id} ${title} match`}>
           <span className="arena-mode-head"><span className="arena-mode-icon"><Icon /></span><span className="arena-mode-rating">{ratings?.[category] ?? '—'} <span>rating</span></span></span>
           <span className="arena-mode-title"><strong>{id}</strong><span>{title}</span></span>
           <span className="arena-mode-foot"><span>{detail}</span><ArrowRight /></span>
@@ -54,6 +63,7 @@ function ModeGrid({ ratings, queue }) {
 }
 
 function Searching({ queue, rating }) {
+  const navigate = useNavigate()
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 250)
@@ -62,13 +72,20 @@ function Searching({ queue, rating }) {
   const elapsed = Math.max(0, Math.floor((now - (queue.since ?? now)) / 1000))
   const band = 100 + 50 * Math.floor(elapsed / 10)
   const mode = MODES.find(({ id }) => id === queue.searching)
+  let status = 'Joining the matchmaking queue…'
+  if (queue.since !== null) {
+    if (queue.otherPlayers === 0) status = `No other players are queued for ${queue.searching} yet. Your search is open.`
+    else if (queue.otherPlayers > 0) status = 'Waiting for a compatible opponent. Your rating range widens every 10 seconds.'
+    else status = 'Waiting for another player in this format.'
+  }
 
   return (
     <section className="arena-search" aria-label="Matchmaking">
       <div className="arena-search-emblem"><ArenaMark /></div>
       <div>
-        <h3 role="status">Finding an opponent</h3>
+        <h3>Finding an opponent</h3>
         <p>{mode ? `${mode.title} ${mode.id}` : queue.searching} · Rated</p>
+        <p className="arena-search-status" role="status">{status}</p>
         <dl className="arena-search-details">
           <div><dt>Your rating</dt><dd>{rating ?? '—'}</dd></div>
           <div><dt>Elapsed</dt><dd>{timeLabel(elapsed)}</dd></div>
@@ -76,7 +93,11 @@ function Searching({ queue, rating }) {
         </dl>
         <div className="arena-search-actions">
           <button className="btn danger" onClick={queue.cancel} type="button">Cancel Search</button>
-          {(queue.suggestion || elapsed >= 60) && <Link className="btn ghost arena-icon-copy" to="/ai"><Bot />Play AI instead</Link>}
+          {(queue.otherPlayers === 0 || queue.suggestion || elapsed >= 60) && (
+            <button className="btn ghost arena-icon-copy" type="button" onClick={async () => {
+              if (await queue.cancel()) navigate('/ai')
+            }}><Bot aria-hidden="true" />Play AI instead</button>
+          )}
         </div>
       </div>
     </section>
@@ -110,7 +131,26 @@ export default function Lobby() {
   const [liveError, setLiveError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [history, setHistory] = useState(null)
+  const [communityView, setCommunityView] = useState('friends')
+  const pairing = useRef(null)
+  const picker = useRef(null)
   const name = user.username
+
+  function focusSearch() {
+    pairing.current?.focus({ preventScroll: true })
+    pairing.current?.scrollIntoView({ block: 'center' })
+  }
+
+  function findQuickMatch() {
+    if (queue.searching) focusSearch()
+    else picker.current?.showModal()
+  }
+
+  function chooseTimeControl(timeControl) {
+    picker.current?.close()
+    focusSearch()
+    void queue.start(timeControl)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -134,6 +174,7 @@ export default function Lobby() {
   }, [queue.ready, refresh])
 
   useEffect(() => {
+    if (user.role === 'ADMIN') return
     let current = true
     usersApi.games(name).then(({ items }) => {
       if (!current) return
@@ -146,32 +187,59 @@ export default function Lobby() {
       }))
     }).catch(() => { if (current) setHistory([]) })
     return () => { current = false }
-  }, [name])
+  }, [name, user.role])
 
   return (
     <div className="arena-lobby">
-      <ArenaHero />
+      <ArenaHero user={user} onFindMatch={findQuickMatch} searching={queue.searching} />
       {!USE_MOCK && user.role === 'PLAYER' && <ActiveGames key={user.id} />}
-      <section id="quick-pair" className="arena-lobby-section" aria-labelledby="quick-pair-title">
+      {user.role !== 'ADMIN' && <section id="quick-pair" ref={pairing} tabIndex={-1} className="arena-lobby-section" aria-labelledby="quick-pair-title">
         <header className="arena-section-head">
           <h2 id="quick-pair-title">Quick pairing</h2>
           <span className="arena-section-meta"><Radio size={15} />{queue.ready ? 'Rated matchmaking' : USE_MOCK ? 'Backend required' : 'Connecting to matchmaking'}</span>
         </header>
-        {queue.error && <ErrorState title="Queue unavailable" message={queue.error} onRetry={queue.ready ? undefined : queue.retry} />}
-        {queue.searching ? <Searching queue={queue} rating={user.ratings?.[MODES.find(mode => mode.id === queue.searching)?.category]} /> : <ModeGrid ratings={user.ratings} queue={queue} />}
-      </section>
-      <div className="arena-lobby-lower">
-        <section className="arena-lobby-section" id="live-games" aria-labelledby="arena-live-title">
+        {queue.error && <ErrorState title="Queue unavailable" message={queue.error} onRetry={queue.ready || USE_MOCK ? undefined : queue.retry} />}
+        {queue.searching ? <Searching queue={queue} rating={user.ratings?.[MODES.find(mode => mode.id === queue.searching)?.category]} /> :
+          <ModeGrid ratings={user.ratings} onChoose={queue.start} disabled={!queue.ready} />}
+      </section>}
+      {user.role !== 'ADMIN' && (
+        <dialog id="match-time-controls" className="arena-dialog arena-format-dialog" ref={picker} aria-labelledby="format-picker-title">
+          <header className="arena-dialog-head">
+            <h2 id="format-picker-title">Choose a time control</h2>
+            <button type="button" className="arena-icon-button" aria-label="Close time controls"
+              onClick={() => picker.current?.close()}><X aria-hidden="true" /></button>
+          </header>
+          <p>Select a clock to join its rated queue.</p>
+          <ModeGrid ratings={user.ratings} onChoose={chooseTimeControl} />
+        </dialog>
+      )}
+      <div className="arena-lobby-activity" data-many-games={(live?.items.length ?? 0) > 1}>
+        <section className="arena-lobby-section arena-watch-panel" id="live-games" aria-labelledby="arena-live-title">
           <header className="arena-section-head"><h2 id="arena-live-title"><Eye /> Live games</h2>{live?.onlineCount != null && <span className="arena-section-meta"><span className="arena-presence" /> {live.onlineCount} online</span>}</header>
           {liveError ? <ErrorState title="Live games unavailable" message={liveError} onRetry={() => setRefresh(refresh + 1)} /> :
-            live ? <LiveGames live={live.items} /> : <LoadingState label="Loading live games…" />}
+            live ? <LiveGames live={live.items} onFindMatch={user.role === 'ADMIN' ? undefined : findQuickMatch}
+              searching={queue.searching} /> : <LoadingState label="Loading live games…" />}
         </section>
-        <div className="arena-lobby-section arena-lobby-aside">
-          <RecentForm history={history} name={name} />
-          {(USE_MOCK || user.role === 'PLAYER') && <ChallengeCard />}
-          {!USE_MOCK && user.role === 'PLAYER' && <LobbySocial key={user.id} challengeRevision={queue.challengeRevision} />}
-        </div>
+        {user.role !== 'ADMIN' && <RecentForm history={history} name={name} />}
       </div>
+      {!USE_MOCK && user.role === 'PLAYER' && (
+        <div className="arena-community">
+          <header className="arena-community-heading">
+            <h2 id="arena-social-title">Friends and challenges</h2>
+            <div className="arena-community-switch" role="group" aria-label="Community tools">
+              <button type="button" aria-pressed={communityView === 'friends'} aria-controls="lobby-friends"
+                onClick={() => setCommunityView('friends')}><Users aria-hidden="true" />Activity</button>
+              <button type="button" aria-pressed={communityView === 'link'} aria-controls="lobby-invite"
+                onClick={() => setCommunityView('link')}><Link2 aria-hidden="true" />Invite by link</button>
+            </div>
+          </header>
+          <div id="lobby-friends" hidden={communityView !== 'friends'}>
+            <LobbySocial key={user.id} socialUpdate={queue.socialUpdate} />
+          </div>
+          <div id="lobby-invite" hidden={communityView !== 'link'}><ChallengeCard /></div>
+        </div>
+      )}
+      {USE_MOCK && <div className="arena-community"><ChallengeCard /></div>}
     </div>
   )
 }

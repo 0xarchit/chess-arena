@@ -132,7 +132,6 @@ export default function ChallengeCard({ opponent, onCreated }) {
           onClick={createChallenge}
           disabled={pending}
           type="button"
-          style={{ marginTop: '0.9rem' }}
         >
           {pending ? 'Creating…' : opponent ? 'Send challenge' : 'Create invitation link'}
         </button>
