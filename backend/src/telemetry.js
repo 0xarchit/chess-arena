@@ -1,27 +1,64 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { ValueType } from '@opentelemetry/api';
+import { resourceFromAttributes } from '@opentelemetry/resources';
+import { AggregationTemporality, DataPointType } from '@opentelemetry/sdk-metrics';
+import {
+  JsonLogsSerializer, JsonMetricsSerializer, ProtobufLogsSerializer, ProtobufMetricsSerializer,
+} from '@opentelemetry/otlp-transformer';
 
 const bounds = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 3000, 10000, 30000, 60000];
-const milliseconds = ['move_ack', 'match_wait', 'timeout_delay', 'event_loop_delay'];
+const timings = ['move_ack', 'match_wait', 'timeout_delay', 'event_loop_delay'];
 const gauges = ['match_queue_size', 'review_queue_size'];
-const timestamp = () => String(BigInt(Date.now()) * 1_000_000n);
+const timestamp = () => {
+  const now = Date.now();
+  return [Math.floor(now / 1000), (now % 1000) * 1_000_000];
+};
+
+function exporterHeaders(config) {
+  const headers = new Headers();
+  if (config.OTEL_AUTHORIZATION) headers.set('Authorization', config.OTEL_AUTHORIZATION);
+  for (const entry of (config.OTEL_EXPORTER_OTLP_HEADERS ?? '').split(',')) {
+    if (!entry.trim()) continue;
+    const equals = entry.indexOf('=');
+    if (equals < 1) throw new Error('Invalid OTLP header');
+    headers.set(entry.slice(0, equals).trim(), decodeURIComponent(entry.slice(equals + 1).trim()));
+  }
+  return headers;
+}
 
 export function createTelemetry(config) {
   const endpoint = config.OTEL_EXPORTER_OTLP_ENDPOINT;
-  const authorization = config.OTEL_AUTHORIZATION;
-  if (!endpoint || !authorization) return { observe() {}, failure() {}, async close() {} };
+  const inactive = { observe() {}, failure() {}, async close() {} };
+  if (!endpoint) return inactive;
+  const protocol = config.OTEL_EXPORTER_OTLP_PROTOCOL ||
+    (config.OTEL_AUTHORIZATION && !config.OTEL_EXPORTER_OTLP_HEADERS ? 'http/json' : 'http/protobuf');
+  if (!['http/protobuf', 'http/json'].includes(protocol)) {
+    console.warn('Telemetry disabled. Use http/protobuf or http/json.');
+    return inactive;
+  }
+  const protobuf = protocol === 'http/protobuf';
+  let headers;
+  try {
+    headers = exporterHeaders(config);
+    headers.set('Content-Type', protobuf ? 'application/x-protobuf' : 'application/json');
+  } catch {
+    console.warn('Telemetry disabled. Check the OTLP header format.');
+    return inactive;
+  }
+  const base = `${endpoint.replace(/\/+$/, '')}/`;
   const metrics = new Map();
+  const dirty = new Set();
   const errors = new Map();
   const eventLoop = monitorEventLoopDelay({ resolution: 25 });
-  const resource = { attributes: [{ key: 'service.name', value: { stringValue: 'chess-arena' } }] };
+  const resource = resourceFromAttributes({ 'service.name': config.OTEL_SERVICE_NAME ?? 'chess-arena' });
   const scope = { name: 'chess-arena' };
-  let startedAt;
+  const startedAt = timestamp();
   let timer;
   let exporting;
   let closed = false;
 
   function arm() {
     if (timer || closed) return;
-    startedAt = timestamp();
     eventLoop.reset();
     eventLoop.enable();
     timer = setTimeout(() => { void flush(); }, 15000);
@@ -29,18 +66,21 @@ export function createTelemetry(config) {
   }
 
   function observe(name, value) {
-    if (closed || !Number.isFinite(value) || value < 0) return;
+    const gauge = gauges.includes(name);
+    if (closed || !Number.isFinite(value) || value < 0 || (!gauge && !timings.includes(name))) return;
     arm();
-    if (gauges.includes(name)) {
-      metrics.set(name, { value });
+    dirty.add(name);
+    if (gauge) {
+      metrics.set(name, value);
       return;
     }
-    if (!milliseconds.includes(name)) return;
-    const sample = metrics.get(name) ?? { count: 0, sum: 0, bucketCounts: Array(bounds.length + 1).fill(0) };
+    const sample = metrics.get(name) ?? { count: 0, sum: 0, buckets: {
+      boundaries: bounds, counts: Array(bounds.length + 1).fill(0),
+    } };
     const bucket = bounds.findIndex(bound => value <= bound);
     sample.count++;
     sample.sum += value;
-    sample.bucketCounts[bucket < 0 ? bounds.length : bucket]++;
+    sample.buckets.counts[bucket < 0 ? bounds.length : bucket]++;
     metrics.set(name, sample);
   }
 
@@ -50,15 +90,24 @@ export function createTelemetry(config) {
     errors.set(kind, (errors.get(kind) ?? 0) + 1);
   }
 
-  async function send(signal, body) {
+  async function send(signal, serializer, data) {
     try {
-      const response = await fetch(new URL(`v1/${signal}`, `${endpoint.replace(/\/+$/, '')}/`), {
-        method: 'POST', signal: AbortSignal.timeout(2000),
-        headers: { 'Content-Type': 'application/json', Authorization: authorization },
-        body: JSON.stringify(body),
+      const response = await fetch(new URL(`v1/${signal}`, base), {
+        method: 'POST', signal: AbortSignal.timeout(2000), redirect: 'error',
+        headers, body: serializer.serializeRequest(data),
       });
-      if (!response.ok) console.warn('Telemetry export returned HTTP', response.status);
-      await response.body?.cancel();
+      if (!response.ok) {
+        console.warn('Telemetry export returned HTTP', response.status);
+        await response.body?.cancel();
+        return;
+      }
+      const body = new Uint8Array(await response.arrayBuffer());
+      if (body.length) {
+        const rejected = serializer.deserializeResponse(body)?.partialSuccess;
+        if (Number(rejected?.rejectedDataPoints) > 0 || Number(rejected?.rejectedLogRecords) > 0) {
+          console.warn('The telemetry receiver rejected part of a batch.');
+        }
+      }
     } catch (error) {
       console.warn('Telemetry export failed:', error.name);
     }
@@ -68,31 +117,31 @@ export function createTelemetry(config) {
     if (exporting) return exporting;
     if (!timer) return;
     clearTimeout(timer);
-    const lag = eventLoop.count > 0 ? eventLoop.percentile(95) / 1e6 : null;
-    if (lag !== null && !closed) observe('event_loop_delay', lag);
+    if (eventLoop.count > 0 && !closed) observe('event_loop_delay', eventLoop.percentile(95) / 1e6);
     eventLoop.disable();
     timer = undefined;
-    const timeUnixNano = timestamp();
-    const entries = [...metrics].map(([name, data]) => {
-      const metric = { name: `arena.${name}`, unit: gauges.includes(name) ? '1' : 'ms' };
-      if (gauges.includes(name)) {
-        return { ...metric, gauge: { dataPoints: [{ timeUnixNano, asDouble: data.value }] } };
-      }
-      return { ...metric, histogram: { aggregationTemporality: 1, dataPoints: [{
-        timeUnixNano, startTimeUnixNano: startedAt, count: String(data.count), sum: data.sum,
-        explicitBounds: bounds, bucketCounts: data.bucketCounts.map(String),
-      }] } };
+    const endTime = timestamp();
+    const entries = [...dirty].map(name => {
+      const gauge = gauges.includes(name);
+      return {
+        descriptor: { name: `arena.${name}`, description: '', unit: gauge ? '1' : 'ms', valueType: ValueType.DOUBLE },
+        aggregationTemporality: AggregationTemporality.CUMULATIVE,
+        dataPointType: gauge ? DataPointType.GAUGE : DataPointType.HISTOGRAM,
+        dataPoints: [{ startTime: startedAt, endTime, attributes: {},
+          value: gauge ? metrics.get(name) : structuredClone(metrics.get(name)) }],
+      };
     });
     const logRecords = [...errors].map(([kind, count]) => ({
-      timeUnixNano, severityNumber: 17, severityText: 'ERROR',
-      body: { stringValue: `Arena ${kind} failures` },
-      attributes: [{ key: 'count', value: { intValue: String(count) } }],
+      hrTime: endTime, hrTimeObserved: endTime, resource, instrumentationScope: scope,
+      severityNumber: 17, severityText: 'ERROR', body: `Arena ${kind} failures`,
+      attributes: { count }, droppedAttributesCount: 0,
     }));
-    metrics.clear();
+    dirty.clear();
     errors.clear();
     exporting = Promise.all([
-      entries.length && send('metrics', { resourceMetrics: [{ resource, scopeMetrics: [{ scope, metrics: entries }] }] }),
-      logRecords.length && send('logs', { resourceLogs: [{ resource, scopeLogs: [{ scope, logRecords }] }] }),
+      entries.length && send('metrics', protobuf ? ProtobufMetricsSerializer : JsonMetricsSerializer,
+        { resource, scopeMetrics: [{ scope, metrics: entries }] }),
+      logRecords.length && send('logs', protobuf ? ProtobufLogsSerializer : JsonLogsSerializer, logRecords),
     ]).finally(() => { exporting = undefined; });
     return exporting;
   }

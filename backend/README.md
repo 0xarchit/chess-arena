@@ -17,6 +17,10 @@ Run `npm test` for chess, clock, rating, and Stockfish tests. Set `TEST_MONGO_UR
 
 Set `ADMIN_USERNAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in a private shell, then run `npm run admin:provision` against the intended database. Use a new identity and a private password. Sign in at `/admin/login`. The seeded demo account shows sample records and has read-only access.
 
+### Grafana Cloud telemetry
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the HTTPS base URL ending in `/otlp`, set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, and copy `OTEL_EXPORTER_OTLP_HEADERS` from Grafana Cloud. The backend decodes header values such as `Authorization=Basic%20…`. Use an access policy with metrics and logs write permissions. For local runs, set the variables in `backend/.env`. For hosted runs, set them in Railway. The built-in exporter also accepts `http/json`. Set `OTEL_SERVICE_NAME` to distinguish a staging environment.
+
 ## REST API
 
 Import [the Postman collection](Chess-Arena.postman_collection.json) for examples. Paths below use `/api/v1`. Send `Authorization: Bearer <accessToken>` where required. Responses use `{ success: true, data }` or `{ success: false, error: { code, message, details? } }`. PGN is returned as a downloadable file. Lists use `page` and `limit`. The leaderboard also supports `category` and `search`. Game history supports `category`, `mode`, `sort`, and `search` by opponent name.
