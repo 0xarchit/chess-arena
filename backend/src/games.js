@@ -21,7 +21,7 @@ function moveUci({ uci, promotion }) {
   return uci.length === 4 && promotion ? uci + promotion : uci;
 }
 
-export function createGameService(config, publish, trackDeadline = () => {}) {
+export function createGameService(config, publish, trackDeadline = () => {}, onCreate = () => {}) {
   const locks = new Map();
 
   function serial(gameId, task) {
@@ -53,8 +53,13 @@ export function createGameService(config, publish, trackDeadline = () => {}) {
       clocks: { wMs: baseMs, bMs: baseMs, lastMoveAt: ai ? new Date(now) : null },
       deadlineAt: new Date(now + (ai ? baseMs : config.ABORT_WINDOW_MS)),
     }], { session });
-    if (!session) trackDeadline(game);
+    if (!session) trackCreated(game);
     return game;
+  }
+
+  function trackCreated(game) {
+    trackDeadline(game);
+    onCreate(game);
   }
 
   async function finish(game, ending, now, session) {
@@ -79,7 +84,7 @@ export function createGameService(config, publish, trackDeadline = () => {}) {
         return update(game, session, Date.now());
       });
       trackDeadline(result.game);
-      if (result.rematch) trackDeadline(result.rematch);
+      if (result.rematch) trackCreated(result.rematch);
       if (result.changed) await publish(result);
       if (result.error) throw result.error;
       if (afterCommit) await afterCommit(result.game);
@@ -301,7 +306,7 @@ export function createGameService(config, publish, trackDeadline = () => {}) {
   }
 
   return { create, load, withCurrentGame, join, disconnect, move, action, takeback, requestRematch,
-    voidGame, expire, loadDeadlines, trackDeadline, requireMember };
+    voidGame, expire, loadDeadlines, trackDeadline, trackCreated, requireMember };
 }
 
 export async function playerViews(games) {
@@ -310,13 +315,17 @@ export async function playerViews(games) {
   return new Map(users.map(user => [String(user._id), user]));
 }
 
-export function gameView(game, players, viewerId, now = Date.now()) {
-  const player = id => ({
-    id, username: id === 'AI' ? 'Stockfish' : players.get(id)?.username ?? 'Unknown player',
-    rating: players.get(id)?.ratings?.[game.timeControl.category] ?? null,
-  });
+export function playerView(players, id, category) {
   return {
-    id: game.id ?? String(game._id), white: player(game.white), black: player(game.black),
+    id, username: id === 'AI' ? 'Stockfish' : players.get(id)?.username ?? 'Unknown player',
+    rating: players.get(id)?.ratings?.[category] ?? null,
+  };
+}
+
+export function gameView(game, players, viewerId, now = Date.now()) {
+  const category = game.timeControl.category;
+  return {
+    id: game.id ?? String(game._id), white: playerView(players, game.white, category), black: playerView(players, game.black, category),
     colour: sideOf(game, viewerId), timeControl: game.timeControl,
     mode: game.mode, rated: game.rated, aiLevel: game.aiLevel, status: game.status,
     initialFen: game.initialFen, fen: game.fen, turn: game.turn, moves: game.moves,

@@ -11,6 +11,7 @@ import ChallengeCard from '../components/ChallengeCard.jsx'
 import LobbySocial from '../components/LobbySocial.jsx'
 import { ArenaMark, PlayerAvatar } from '../components/ArenaIdentity.jsx'
 import useMatchQueue from '../hooks/useMatchQueue.js'
+import { pollWhileVisible } from '../hooks/visiblePolling.js'
 import { USE_MOCK } from '../api/client.js'
 
 const MODES = [
@@ -152,26 +153,18 @@ export default function Lobby() {
     void queue.start(timeControl)
   }
 
-  useEffect(() => {
-    let cancelled = false
-    const load = async () => {
+  useEffect(() => pollWhileVisible(async signal => {
       try {
-        const data = await gamesApi.live()
-        if (!cancelled) {
+        const data = await gamesApi.live(signal)
+        if (!signal.aborted) {
           setLive(data)
           setLiveError('')
         }
       } catch (error) {
-        if (!cancelled) setLiveError(error.message)
+        if (!signal.aborted) setLiveError(error.message)
       }
-    }
-    void load()
-    const timer = setInterval(load, 15000)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [queue.ready, refresh])
+      return true
+  }, 15000), [queue.ready, refresh])
 
   useEffect(() => {
     if (user.role !== 'PLAYER') return

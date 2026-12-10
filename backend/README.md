@@ -17,6 +17,10 @@ Run `npm test` for chess, clock, rating, and Stockfish tests. Set `TEST_MONGO_UR
 
 Set `ADMIN_USERNAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in a private shell, then run `npm run admin:provision` against the intended database. Use a new identity and a private password. Sign in at `/admin/login`. The seeded demo account shows sample records and has read-only access.
 
+### Public list cache
+
+Set `VALKEY_URL` to the TLS URI supplied by Aiven for Valkey. The default lobby page is cached for up to five seconds, and the first unfiltered leaderboard page for up to 30 seconds per category. Committed game changes, new registrations, and moderation invalidate the affected lists. Current viewer counts still come from Socket.IO. Concurrent misses for the same list share one MongoDB read. If Valkey is waking up or a command exceeds its 75 ms budget, the API uses MongoDB. `arena.cache_hits`, `arena.cache_misses`, and `arena.cache_unavailable` track cache use.
+
 ### Grafana Cloud telemetry
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the HTTPS base URL ending in `/otlp`, set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, and copy `OTEL_EXPORTER_OTLP_HEADERS` from Grafana Cloud. The backend decodes header values such as `Authorization=Basic%20…`. Use an access policy with metrics and logs write permissions. For local runs, set the variables in `backend/.env`. For hosted runs, set them in Railway. The built-in exporter also accepts `http/json`. Set `OTEL_SERVICE_NAME` to distinguish a staging environment.

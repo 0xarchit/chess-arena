@@ -35,7 +35,7 @@ export function account(user, includeRole = false) {
   return view;
 }
 
-export function createAuth(config, revokeSockets) {
+export function createAuth(config, revokeSockets, onRegister) {
   async function identify(token) {
     if (typeof token !== 'string' || !token || token.length > 4096) throw unauthorized();
     let claims;
@@ -105,6 +105,7 @@ export function createAuth(config, revokeSockets) {
       username: input.username, usernameKey: input.username.toLowerCase(),
       email: input.email, passwordHash: await bcrypt.hash(input.password, 12),
     });
+    onRegister?.();
     ok(res, await issue(user), 201);
   };
   routes.post(['/register', '/signup'], signUp);

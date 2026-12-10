@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { account, forbidden, usernameInput } from './auth.js';
 import { pgnOf, sideOf } from './chess.js';
 import { Game, Rating, Report, User } from './db.js';
-import { gameView, playerViews, snapshot } from './games.js';
+import { gameView, playerView, playerViews, snapshot } from './games.js';
 import { explainMove, personalPuzzles, reviewSummary, solvePuzzle } from './analysis.js';
 import { friendRoutes } from './friends.js';
 import { moderationRoutes } from './moderation.js';
@@ -15,7 +15,8 @@ const completed = ['FINISHED', 'VOIDED', 'ABORTED'];
 const invitationToken = z.string().regex(/^[\w-]{32}$/);
 const aiInput = z.object({ level: z.number().int().min(1).max(8), colour, timeControl });
 const challengeInput = z.object({ timeControl, colour, rated: z.boolean().default(false), to: usernameInput.optional() });
-const liveFields = 'white black mode status rated timeControl result endReason ratingDelta createdAt endedAt fen turn clocks moves.uci';
+const summaryFields = 'white black mode status rated timeControl result endReason ratingDelta createdAt endedAt';
+const liveProjection = Object.fromEntries(`${summaryFields} fen turn`.split(' ').map(field => [field, 1]));
 
 async function findUser(username) {
   const user = await User.findOne({ usernameKey: usernameInput.parse(username).toLowerCase(), role: 'PLAYER', isBanned: false });
@@ -35,17 +36,20 @@ function gameOrder(sort) {
 }
 
 function summary(game, players, viewerId) {
-  const view = gameView(game, players, viewerId);
-  const { id, white, black, mode, status, rated, timeControl, result, reason, createdAt, endedAt, ratingDelta } = view;
-  const listing = { id, white, black, mode, status, rated, timeControl, result, reason, createdAt, endedAt, ratingDelta };
+  const { mode, status, rated, timeControl, result, endReason, createdAt, endedAt, ratingDelta } = game;
+  const listing = {
+    id: String(game._id), white: playerView(players, game.white, timeControl.category),
+    black: playerView(players, game.black, timeControl.category), mode, status, rated, timeControl,
+    result, reason: endReason, createdAt, endedAt, ratingDelta,
+  };
   if (viewerId) {
-    const { colour, moveNo, deadlineAt, aiLevel } = view;
-    Object.assign(listing, { colour, moveNo, deadlineAt, aiLevel });
+    Object.assign(listing, { colour: sideOf(game, viewerId), moveNo: game.moves?.length ?? 0,
+      deadlineAt: game.deadlineAt, aiLevel: game.aiLevel });
   }
   return listing;
 }
 
-export function arenaRoutes({ auth, games, analysis, challenges, realtime, config }) {
+export function arenaRoutes({ auth, games, analysis, challenges, realtime, config, publicCache }) {
   const routes = Router();
   routes.use('/auth', auth.routes);
   routes.use('/friends', friendRoutes(auth, realtime.notifyUser));
@@ -53,26 +57,33 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
 
   routes.get('/games/live', async (req, res) => {
     const query = pageInput.parse(req.query);
-    const filter = { mode: { $ne: 'AI' }, status: { $in: live }, deadlineAt: { $gt: new Date() } };
-    if (query.search) {
-      const ids = await matchingPlayerIds(query.search);
-      filter.$or = [{ white: { $in: ids } }, { black: { $in: ids } }];
-    }
-    const page = await paginate(Game, filter, query, gameOrder(query.sort), liveFields);
-    const players = await playerViews(page.items);
-    const items = page.items.map(game => {
-      const gameSummary = summary(game, players);
-      const lastUci = game.moves.at(-1)?.uci;
+    const { page, limit, search, sort } = query;
+    const load = async () => {
+      const filter = { mode: { $ne: 'AI' }, status: { $in: live }, deadlineAt: { $gt: new Date() } };
+      if (search) {
+        const ids = await matchingPlayerIds(search);
+        filter.$or = [{ white: { $in: ids } }, { black: { $in: ids } }];
+      }
+      const [games, total] = await Promise.all([
+        Game.aggregate([
+          { $match: filter }, { $sort: gameOrder(sort) }, { $skip: (page - 1) * limit }, { $limit: limit },
+          { $project: { ...liveProjection, moveNo: { $size: { $ifNull: ['$moves', []] } },
+            lastUci: { $arrayElemAt: ['$moves.uci', -1] } } },
+        ]),
+        Game.countDocuments(filter),
+      ]);
+      const players = await playerViews(games);
       return {
-        ...gameSummary,
-        fen: game.fen,
-        turn: game.turn,
-        moveNo: game.moves.length,
-        lastMove: lastUci ? { from: lastUci.slice(0, 2), to: lastUci.slice(2, 4) } : null,
-        viewers: realtime.viewers(gameSummary.id),
+        page, limit, total, totalPages: Math.ceil(total / limit),
+        items: games.map(({ fen, turn, moveNo, lastUci, ...game }) => ({
+          ...summary(game, players), fen, turn, moveNo,
+          lastMove: lastUci ? { from: lastUci.slice(0, 2), to: lastUci.slice(2, 4) } : null,
+        })),
       };
-    });
-    ok(res, { ...page, items });
+    };
+    const result = page === 1 && limit === 20 && !search && sort === '-createdAt'
+      ? await publicCache.read('live', '', 5, load) : await load();
+    ok(res, { ...result, items: result.items.map(game => ({ ...game, viewers: realtime.viewers(game.id) })) });
   });
   routes.get('/games/active', auth.player, async (req, res) => {
     const userId = req.auth.user.id;
@@ -81,7 +92,8 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     }).parse(req.query);
     const filter = { $or: [{ white: userId }, { black: userId }], status: { $in: live }, deadlineAt: { $gt: new Date() } };
     if (query.mode) filter.mode = query.mode;
-    const page = await paginate(Game, filter, query, gameOrder(query.sort));
+    const page = await paginate(Game, filter, query, gameOrder(query.sort),
+      `${summaryFields} moves.uci deadlineAt aiLevel`);
     const players = await playerViews(page.items);
     ok(res, { ...page, items: page.items.map(game => summary(game, players, userId)) });
   });
@@ -157,22 +169,27 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     const filter = { $or: sides, status: { $in: completed } };
     if (query.category) filter['timeControl.category'] = query.category;
     if (query.mode) filter.mode = query.mode;
-    const page = await paginate(Game, filter, query, gameOrder(query.sort));
+    const page = await paginate(Game, filter, query, gameOrder(query.sort), summaryFields);
     const players = await playerViews(page.items);
     ok(res, { ...page, items: page.items.map(game => summary(game, players)) });
   });
   routes.get('/leaderboard', async (req, res) => {
     const query = pageInput.extend({ category: category.default('blitz') }).parse(req.query);
-    const filter = { role: 'PLAYER', isBanned: false };
-    if (query.search) filter.usernameKey = { $regex: escapeRegex(query.search.toLowerCase()) };
-    const page = await paginate(User, filter, query, { [`ratings.${query.category}`]: -1, usernameKey: 1, _id: 1 }, 'username ratings');
-    ok(res, {
-      ...page, category: query.category,
-      items: page.items.map((user, index) => ({
-        id: String(user._id), username: user.username, rating: user.ratings[query.category],
-        rank: (query.page - 1) * query.limit + index + 1,
-      })),
-    });
+    const load = async () => {
+      const filter = { role: 'PLAYER', isBanned: false };
+      if (query.search) filter.usernameKey = { $regex: escapeRegex(query.search.toLowerCase()) };
+      const ratingField = `ratings.${query.category}`;
+      const page = await paginate(User, filter, query, { [ratingField]: -1, usernameKey: 1, _id: 1 }, `username ${ratingField}`);
+      return {
+        ...page, category: query.category,
+        items: page.items.map((user, index) => ({
+          id: String(user._id), username: user.username, rating: user.ratings?.[query.category],
+          rank: (query.page - 1) * query.limit + index + 1,
+        })),
+      };
+    };
+    ok(res, query.page === 1 && !query.search && [10, 20].includes(query.limit)
+      ? await publicCache.read('leaderboard', `${query.category}:${query.limit}`, 30, load) : await load());
   });
 
   const analysisLimit = rateLimit({
@@ -214,6 +231,6 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     ok(res, { id: report.id, status: report.status }, 201);
   });
 
-  routes.use('/admin', moderationRoutes(auth, games, realtime));
+  routes.use('/admin', moderationRoutes(auth, games, realtime, publicCache));
   return routes;
 }

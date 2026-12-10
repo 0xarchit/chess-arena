@@ -9,6 +9,7 @@ import {
 const bounds = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 3000, 10000, 30000, 60000];
 const timings = ['move_ack', 'match_wait', 'timeout_delay', 'event_loop_delay'];
 const gauges = ['match_queue_size', 'review_queue_size'];
+const counters = ['cache_hits', 'cache_misses', 'cache_unavailable'];
 const timestamp = () => {
   const now = Date.now();
   return [Math.floor(now / 1000), (now % 1000) * 1_000_000];
@@ -28,7 +29,7 @@ function exporterHeaders(config) {
 
 export function createTelemetry(config) {
   const endpoint = config.OTEL_EXPORTER_OTLP_ENDPOINT;
-  const inactive = { observe() {}, failure() {}, async close() {} };
+  const inactive = { observe() {}, count() {}, failure() {}, async close() {} };
   if (!endpoint) return inactive;
   const protocol = config.OTEL_EXPORTER_OTLP_PROTOCOL ||
     (config.OTEL_AUTHORIZATION && !config.OTEL_EXPORTER_OTLP_HEADERS ? 'http/json' : 'http/protobuf');
@@ -84,6 +85,13 @@ export function createTelemetry(config) {
     metrics.set(name, sample);
   }
 
+  function count(name) {
+    if (closed || !counters.includes(name)) return;
+    arm();
+    dirty.add(name);
+    metrics.set(name, (metrics.get(name) ?? 0) + 1);
+  }
+
   function failure(kind) {
     if (closed || !['deadline', 'matchmaking', 'analysis'].includes(kind)) return;
     arm();
@@ -123,12 +131,15 @@ export function createTelemetry(config) {
     const endTime = timestamp();
     const entries = [...dirty].map(name => {
       const gauge = gauges.includes(name);
+      const counter = counters.includes(name);
+      const scalar = gauge || counter;
       return {
-        descriptor: { name: `arena.${name}`, description: '', unit: gauge ? '1' : 'ms', valueType: ValueType.DOUBLE },
+        descriptor: { name: `arena.${name}`, description: '', unit: scalar ? '1' : 'ms', valueType: ValueType.DOUBLE },
         aggregationTemporality: AggregationTemporality.CUMULATIVE,
-        dataPointType: gauge ? DataPointType.GAUGE : DataPointType.HISTOGRAM,
+        dataPointType: scalar ? (counter ? DataPointType.SUM : DataPointType.GAUGE) : DataPointType.HISTOGRAM,
+        ...(counter && { isMonotonic: true }),
         dataPoints: [{ startTime: startedAt, endTime, attributes: {},
-          value: gauge ? metrics.get(name) : structuredClone(metrics.get(name)) }],
+          value: scalar ? metrics.get(name) : structuredClone(metrics.get(name)) }],
       };
     });
     const logRecords = [...errors].map(([kind, count]) => ({
@@ -152,5 +163,5 @@ export function createTelemetry(config) {
     await flush();
   }
 
-  return { observe, failure, close };
+  return { observe, count, failure, close };
 }
