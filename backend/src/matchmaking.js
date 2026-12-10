@@ -38,22 +38,24 @@ export function createQueue(games, notify, observe = () => {}) {
   async function match(joiningSocket) {
     const now = Date.now();
     const pool = [...waiting.values()];
+    const formats = Map.groupBy(pool, poolKey);
+    let comparisons = 0;
     for (const first of pool) {
       if (!waiting.has(first.userId)) continue;
-      const candidates = pool.filter(second => (
-        second.userId !== first.userId && waiting.has(second.userId) &&
-        first.timeControl === second.timeControl && first.rated === second.rated &&
-        (!first.rated || Math.abs(first.rating - second.rating) <=
-          Math.max(ratingBand(now - first.since), ratingBand(now - second.since)))
-      ));
-      if (!candidates.length) {
+      const band = ratingBand(now - first.since);
+      const second = formats.get(poolKey(first)).find(candidate => {
+        if (candidate === first || !waiting.has(candidate.userId)) return false;
+        comparisons++;
+        return !first.rated || Math.abs(first.rating - candidate.rating) <=
+          Math.max(band, ratingBand(now - candidate.since));
+      });
+      if (!second) {
         if (now - first.since >= 60000 && !first.suggested) {
           first.suggested = true;
           for (const id of first.sockets) notify(id, 'queue:suggestion', { kind: 'PLAY_AI' });
         }
         continue;
       }
-      const second = candidates[0];
       const game = await games.create({
         first: first.userId, second: second.userId, label: first.timeControl, rated: first.rated, mode: 'MATCHMAKING',
       });
@@ -71,6 +73,7 @@ export function createQueue(games, notify, observe = () => {}) {
     }
     if (joiningSocket || pool.length !== waiting.size) reportWaiting(joiningSocket);
     observe('match_queue_size', waiting.size);
+    observe('match_candidate_checks', comparisons);
   }
   return {
     join: (entry, socketId) => run(async () => {
