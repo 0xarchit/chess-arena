@@ -778,15 +778,6 @@
 .task3-rival-option:has(:disabled) { cursor: default; opacity: 0.68; }
 .task3-rival-check { position: absolute; top: 0.35rem; right: 0.35rem; color: var(--accent); opacity: 0; }
 .task3-rival-option input:checked + .task3-rival-tile .task3-rival-check { opacity: 1; }
-.task3-rival-portrait {
-  display: block;
-  width: clamp(2rem, 4.8vw, 3.5rem);
-  flex: 0 0 auto;
-  aspect-ratio: 1;
-  border-radius: 0.25rem;
-  background: var(--portrait-tone) url('../assets/ai-rivals.jpg') var(--portrait-x) var(--portrait-y) / 400% 200%;
-}
-.task3-rival-portrait.prominent { width: 100%; border-radius: 0; }
 .task3-draft-config {
   display: grid;
   gap: 1rem;

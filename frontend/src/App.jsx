@@ -1,3 +1,4 @@
+import { lazy } from 'react'
 import { Routes, Route } from 'react-router-dom'
 import Layout from './components/Layout.jsx'
 import RequireAuth from './components/RequireAuth.jsx'
@@ -11,12 +12,13 @@ import Profile from './pages/Profile.jsx'
 import Leaderboard from './pages/Leaderboard.jsx'
 import JoinChallenge from './pages/JoinChallenge.jsx'
 import LiveRoom from './pages/LiveRoom.jsx'
-import AiPlay from './pages/AiPlay.jsx'
-import GameReview from './pages/GameReview.jsx'
-import Admin from './pages/Admin.jsx'
 import NotImplemented from './pages/NotImplemented.jsx'
 import PlayerAccount from './pages/PlayerAccount.jsx'
 import RecoverAccount from './pages/RecoverAccount.jsx'
+
+const AiPlay = lazy(() => import('./pages/AiPlay.jsx'))
+const GameReview = lazy(() => import('./pages/GameReview.jsx'))
+const Admin = lazy(() => import('./pages/Admin.jsx'))
 
 export default function App() {
   const { user, restoring } = useSession()
