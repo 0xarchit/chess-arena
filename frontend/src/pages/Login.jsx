@@ -15,8 +15,10 @@ export default function Login({ admin = false }) {
   const { login } = useSession()
   const navigate = useNavigate()
   const location = useLocation()
+  const passwordField = useRef(null)
   const submitButton = useRef(null)
-  const demoPassword = USE_MOCK && !admin ? 'Demo@1234' : 'ArenaDemo2026'
+  const mockPlayer = USE_MOCK && !admin
+  const demoPassword = mockPlayer ? 'Demo@1234' : ''
 
   const [form, setForm] = useState({ email: '', password: '' })
   const [show, setShow] = useState(false)
@@ -52,12 +54,12 @@ export default function Login({ admin = false }) {
   }
 
   function fillDemo(account) {
-    const mockPlayer = USE_MOCK && !admin
     setForm({ email: mockPlayer ? account.username : account.email, password: demoPassword })
     setShow(false)
     setFieldErrors({})
     setApiError('')
-    submitButton.current?.focus()
+    const nextField = mockPlayer ? submitButton : passwordField
+    nextField.current?.focus()
   }
 
   const related = admin
@@ -88,6 +90,7 @@ export default function Login({ admin = false }) {
           <div className="password-wrap">
             <input
               id="login-password"
+              ref={passwordField}
               type={show ? 'text' : 'password'}
               autoComplete="current-password"
               aria-invalid={Boolean(fieldErrors.password)}
@@ -114,16 +117,17 @@ export default function Login({ admin = false }) {
         <legend>{admin ? 'Demo admin' : 'Demo players'}</legend>
         <div className="arena-auth-demo-options">
           {(admin ? [demoAdmin] : demoPlayers).map(account => {
-            const selected = form.email === (USE_MOCK ? account.username : account.email) && form.password === demoPassword
+            const selected = form.email === (mockPlayer ? account.username : account.email) && (!mockPlayer || form.password === demoPassword)
             return (
               <button className="btn ghost" key={account.email} type="button" onClick={() => fillDemo(account)}
-                data-selected={selected} aria-label={`Fill ${account.name} credentials`}>
+                data-selected={selected} aria-label={`Fill ${account.name} ${mockPlayer ? 'credentials' : 'email'}`}>
                 {selected ? <Check aria-hidden="true" /> : admin ? <ShieldCheck aria-hidden="true" /> : <UserRound aria-hidden="true" />}
                 {account.name}
               </button>
             )
           })}
         </div>
+        {!mockPlayer && <p>Enter the password provided by the site owner.</p>}
       </fieldset>}
     </ArenaAuth>
   )
