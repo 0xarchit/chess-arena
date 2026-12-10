@@ -6,10 +6,10 @@ Node.js 22+, Express, Socket.IO, MongoDB, chess.js, and a server-side Stockfish 
 
 1. Use MongoDB Atlas or start a local MongoDB replica set. For a fresh local instance, start `mongod --replSet rs0 --bind_ip 127.0.0.1 --dbpath <existing-data-directory>`. In `mongosh`, run `rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] })` and wait for the node to become primary.
 2. In `backend/`, run `npm ci`. Copy `.env.example` to `.env` and set `MONGO_URI`, `JWT_SECRET`, and `CLIENT_URL`. Generate a secret with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
-3. On a demo database, run `npm run seed`. It creates six demo players, an admin, and at least 20 completed rated games with PGNs.
+3. On a demo database, set `DEMO_PASSWORD` and run `npm run seed`. It creates six demo players, a read-only demo admin, and at least 20 completed rated games with PGNs.
 4. Run `npm run dev` or `npm start`. Check `GET http://localhost:5000/health`.
 
-Demo sign-ins are `arena_riya@example.test`, `arena_kabir@example.test`, and `arena_admin@example.test`. The default demo password is `ArenaDemo2026`. These are seed accounts for local evaluation. An optional `DEMO_PASSWORD` applies when new demo accounts are created.
+Choose a demo account on the sign-in screen. The API uses its server-side `DEMO_PASSWORD` to verify the seeded account. Rerun the seed when setting up an existing demo database or rotating the password, then restart the backend with the same value. Seeding keeps each demo player's games and ratings and revokes their stored sessions when their password changes.
 
 Run `npm test` for chess, clock, rating, and Stockfish tests. Set `TEST_MONGO_URI` to a replica set URI with a database name ending in `_test`, then run `npm run test:integration` for live HTTP and Socket.IO tests. The integration suite creates and drops a uniquely named test database.
 
@@ -24,6 +24,7 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Access | Method and path | Purpose |
 | --- | --- | --- |
 | Public | `POST /auth/register`, `POST /auth/login` | Register or sign in. Returns `accessToken`, `expiresIn`, `refreshToken`, `refreshExpiresAt`, and `user`. |
+| Public demo | `POST /auth/demo` | Send `{ account: "arena_riya" }` to sign in to a seeded demo identity when demo sign-in has been configured. |
 | Refresh token | `POST /auth/refresh` | Send `{ refreshToken }` to rotate both tokens. Run one refresh at a time and reconnect sockets with the new access token. |
 | Signed in | `GET /auth/me`, `POST /auth/logout` | Current user, or revoke the session and disconnect its sockets. |
 | Public | `GET /platform`, `GET /games/live` | Online user count and paginated live games. Search by player username and sort by `createdAt` or `-createdAt`. Each game includes `fen`, `turn`, `moveNo`, `lastMove` (square pair or null), and the current spectator connection count in `viewers`. |

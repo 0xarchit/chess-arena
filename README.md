@@ -72,7 +72,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 ### 3. Start the API and frontend
 
-From the repository root, seed your development database and start the API. The optional seed creates six players, one read-only demo admin, and 20 finished rated games in a fresh database. You can also register your own player.
+From the repository root, start the API. To create six demo players, a read-only demo admin, and 20 finished rated games in a fresh development database, set `DEMO_PASSWORD` in `backend/.env` and run the optional seed.
 
 ```sh
 npm --prefix backend run seed
@@ -89,7 +89,7 @@ Open the app. To check the API separately, look for `"database":"connected"` in 
 
 ### Demo accounts
 
-These accounts are created by `npm run seed` and share the default demo password **`ArenaDemo2026`**. The account buttons on the sign-in screens fill in both fields. To use a different demo password, set `DEMO_PASSWORD` before the first seed and enter that password manually.
+The account buttons sign in directly using the demo accounts created by `npm run seed`. Keep `DEMO_PASSWORD` in the backend environment. After changing the password, rerun the seed and restart the API with the same value.
 
 | Account | Email | Sign-in page |
 | --- | --- | --- |
