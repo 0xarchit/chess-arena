@@ -39,6 +39,8 @@ The monthly job restores only into a disposable local replica set. It recreates 
 
 ## REST API
 
+Analysis requests are stored in MongoDB. One worker claims jobs with an expiring lease, renews it as Stockfish progresses, and retries an interrupted review up to three attempts. A graceful shutdown releases the current job for the next process. Completed results remain available through the same review endpoints. The review page pauses polling while hidden. The dashboard can use `arena.review_queue_size` and `arena.review_wait` to measure the backlog.
+
 Import [the Postman collection](Chess-Arena.postman_collection.json) for examples. Paths below use `/api/v1`. Send `Authorization: Bearer <accessToken>` where required. Responses use `{ success: true, data }` or `{ success: false, error: { code, message, details? } }`. PGN is returned as a downloadable file. Lists use `page` and `limit`. The leaderboard also supports `category` and `search`. Game history supports `category`, `mode`, `sort`, and `search` by opponent name.
 
 | Access | Method and path | Purpose |
