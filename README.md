@@ -168,9 +168,11 @@ docker run --rm -p 127.0.0.1:10000:10000 --env-file backend/.env -e PORT=10000 -
 
 For hosting, use one instance, enable WebSocket connections, set `CLIENT_URL` to the public origin, and use `/readyz` for deployment health checks. On Railway, set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=10` and deploy between game sessions. Check `/livez` for process liveness and `/health` for database connectivity. Set `TRUST_PROXY` to the number of trusted reverse-proxy hops. The image listens on `PORT`, which defaults to `10000` in Docker.
 
+The container shares one Stockfish Lite single-threaded JavaScript and WASM pair between browser play and server reviews. The browser loads the engine on its first search. Both engine URLs include the version, and the frontend's JavaScript and CSS use build hashes for caching.
+
 For a source deployment, run `npm --prefix frontend run build` followed by `npm --prefix backend start`. Express serves `frontend/dist` from the API port.
 
-GitHub Actions runs the test suites and smoke-tests the container on pull requests to `main`. Pushing a version tag such as `v1.0.3` runs the same checks and publishes the verified image as `ghcr.io/0xarchit/chess-arena:<tag>`. On Render, create a Web Service from the tagged image, supply the runtime variables, and use `/health` for the service check. Private images need registry credentials. [Build workflow](.github/workflows/ci.yml)
+GitHub Actions runs the test suites and smoke-tests the container on pull requests to `main`. Pushing a version tag such as `v1.0.3` runs the same checks and publishes the verified image as `ghcr.io/0xarchit/chess-arena:<tag>`. [Build workflow](.github/workflows/ci.yml)
 
 Nightly Atlas backups and a monthly restore drill can run on standard GitHub runners. [Backup setup](backend/README.md#backups-and-restore)
 
@@ -179,16 +181,17 @@ Nightly Atlas backups and a monthly restore drill can run on standard GitHub run
 | Setting | When to change it |
 | --- | --- |
 | `MONGO_URI`, `JWT_SECRET` | Required for the backend. Use a transaction-capable database and a random signing secret of at least 32 characters. |
-| `CLIENT_URL`, `PORT` | The allowed browser origin and backend listening port. Multiple allowed origins can be comma-separated. |
+| `CLIENT_URL`, `PORT` | Frontend origin and backend listening port. List allowed origins separated by commas, with the public frontend first for password recovery links. |
 | `VITE_DEV_BACKEND_URL` | Change the Vite proxy target if the local API uses a different port or host. For separate frontend hosting, set `VITE_API_URL` and optionally `VITE_SOCKET_URL` at build time. |
 | `ANALYSIS_DEPTH` | Server-side Stockfish review depth. The default is `12`. |
+| `MAILEROO_API_KEY`, `MAILEROO_SENDER` | Optional recovery email via Maileroo. Saved recovery codes also work without a mail provider. |
 | `AI_API_KEY`, `AI_API_URL`, `AI_MODEL` | Optional external coach. Without a provider, the coach explains the move using Stockfish’s evaluation and suggested line. |
 
 [Backend settings and defaults](backend/.env.example) · [Frontend settings and defaults](frontend/.env.example)
 
 ## Known limitations
 
-- Matchmaking queues, socket presence, and analysis scheduling live in the backend process. A restart clears waiting queues. Running multiple instances requires shared coordination for these features.
+- Matchmaking queues and socket presence live in the backend process. A restart clears the waiting queue. Pending reviews resume from MongoDB. Running multiple instances requires shared matchmaking and presence coordination.
 - The opponent searches on the player’s device in AI games. Playing and saving a game in the full arena still requires an API connection. The standalone engine demo runs independently.
 - Puzzle practice needs a completed, analysed game containing a blunder by the signed-in player. A new account starts with an empty puzzle list.
 
