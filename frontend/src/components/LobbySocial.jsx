@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { challengesApi, friendsApi } from '../api/endpoints.js'
 import { usernameHint, usernamePattern } from '../auth/accountRules.js'
@@ -22,7 +22,7 @@ function PlayerName({ player }) {
     : (player ? 'Unavailable player' : 'Invitation link')
 }
 
-export default function LobbySocial({ challengeRevision }) {
+export default function LobbySocial({ socialUpdate }) {
   const navigate = useNavigate()
   const toast = useToast()
   const [view, setView] = useState('friends')
@@ -36,10 +36,28 @@ export default function LobbySocial({ challengeRevision }) {
   const showingChallenges = api === challengesApi
   const load = useCallback(opts => api.list(filter, page, opts), [api, filter, page])
   const { data, error, loading, refresh } = useTask3Resource(load)
+  const handledUpdate = useRef(null)
 
   useEffect(() => {
-    if (showingChallenges && challengeRevision) refresh()
-  }, [challengeRevision, showingChallenges, refresh])
+    if (!socialUpdate || handledUpdate.current === socialUpdate) return
+    handledUpdate.current = socialUpdate
+    if (socialUpdate.status === 'REMOVED') {
+      setOpponent(current => current?.id === socialUpdate.id ? null : current)
+    }
+    if ((view === 'sent' || view === 'received') && socialUpdate.status === 'ACCEPTED') {
+      setView('friends')
+      setPage(1)
+      setNotice('')
+      return
+    }
+    if (socialUpdate.scope === 'all' || socialUpdate.scope === (showingChallenges ? 'challenges' : 'friends')) refresh()
+  }, [socialUpdate, showingChallenges, view, refresh])
+
+  useEffect(() => {
+    if (!data) return
+    if (page > Math.max(1, data.totalPages)) setPage(Math.max(1, data.totalPages))
+    if (view === 'friends' && opponent && !data.items.some(row => row.id === opponent.id)) setOpponent(null)
+  }, [data, opponent, page, view])
 
   function show(next) {
     setView(next)
@@ -86,21 +104,20 @@ export default function LobbySocial({ challengeRevision }) {
   }
 
   function friendAction(row) {
-    if (view === 'friends') {
+    if (row.status === 'ACCEPTED') {
       const name = row.player.username
       function removeFriend() {
         if (!window.confirm(name ? `Remove ${name} from your friends?` : 'Remove this friend?')) return
         void act(async () => {
           await friendsApi.remove(row.id)
-          setOpponent(current => current?.id === row.player.id ? null : current)
+          setOpponent(current => current?.id === row.id ? null : current)
           toast.success('Friend removed.')
-          if (page > 1 && data.items.length === 1) setPage(page - 1)
-          else refresh()
+          refresh()
         })
       }
       return (
         <div className="arena-social-actions">
-          {name && <button className="btn ghost" type="button" disabled={pending} onClick={() => setOpponent(row.player)}>Challenge</button>}
+          {name && <button className="btn ghost" type="button" disabled={pending} onClick={() => setOpponent(row)}>Challenge</button>}
           <button className="btn ghost" type="button" disabled={pending} onClick={removeFriend}>Remove friend</button>
         </div>
       )
@@ -109,7 +126,8 @@ export default function LobbySocial({ challengeRevision }) {
       return <button className="btn" type="button" disabled={pending} onClick={() => void act(async () => {
         await friendsApi.accept(row.id)
         toast.success('Friend request accepted.')
-        refresh()
+        setNotice('')
+        show('friends')
       })}>Accept friend</button>
     }
     return null
@@ -141,7 +159,6 @@ export default function LobbySocial({ challengeRevision }) {
 
   return (
     <section className="career-panel arena-social" aria-labelledby="arena-social-title">
-      <h2 id="arena-social-title">Friends and challenges</h2>
       <form className="arena-social-request" onSubmit={sendRequest}>
         <div className="field">
           <label htmlFor="arena-friend-name">Player username</label>
@@ -151,8 +168,8 @@ export default function LobbySocial({ challengeRevision }) {
           {inputError && <span id="arena-friend-error" className="error">{inputError}</span>}
         </div>
         <button className="btn" type="submit" disabled={pending}>Send friend request</button>
+        {notice && <p className="arena-social-notice" role="status">{notice}</p>}
       </form>
-      {notice && <p className="arena-social-notice" role="status">{notice}</p>}
       <div className="arena-social-actions" role="group" aria-label="Friends and challenge lists">
         {Object.entries(views).map(([key, { label }]) => (
           <button key={key} className="btn ghost" type="button" aria-pressed={view === key} disabled={pending}
@@ -188,7 +205,7 @@ export default function LobbySocial({ challengeRevision }) {
       )}
       {opponent && (
         <div className="arena-social-challenge">
-          <ChallengeCard key={opponent.id} opponent={opponent} onCreated={() => show('outbox')} />
+          <ChallengeCard key={opponent.id} opponent={opponent.player} onCreated={() => show('outbox')} />
           <button className="btn ghost" type="button" onClick={() => setOpponent(null)}>Close challenge form</button>
         </div>
       )}

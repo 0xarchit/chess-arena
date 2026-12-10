@@ -8,10 +8,11 @@ export default function useMatchQueue() {
   const { accessToken: token } = useSession()
   const [searching, setSearching] = useState(null)
   const [since, setSince] = useState(null)
+  const [otherPlayers, setOtherPlayers] = useState(null)
   const [error, setError] = useState('')
   const [suggestion, setSuggestion] = useState(false)
   const [ready, setReady] = useState(false)
-  const [challengeRevision, setChallengeRevision] = useState(0)
+  const [socialUpdate, setSocialUpdate] = useState(null)
   const socketRef = useRef(null)
   const selection = useRef(null)
 
@@ -42,15 +43,17 @@ export default function useMatchQueue() {
     socket.on('connect', () => {
       setReady(true)
       setError('')
+      setSocialUpdate({ scope: 'all' })
     })
     socket.on('disconnect', () => {
       setReady(false)
       if (selection.current) fail(new Error('Queue connection lost. Search again after reconnecting.'))
     })
     socket.on('connect_error', fail)
-    socket.on('queue:state', ({ queued, since: queuedSince, timeControl }) => {
+    socket.on('queue:state', ({ queued, since: queuedSince, timeControl, otherPlayers: count }) => {
       if (queued && selection.current === timeControl && Number.isFinite(queuedSince)) {
         setSince(queuedSince)
+        setOtherPlayers(Number.isInteger(count) ? count : null)
       } else if (!queued) {
         selection.current = null
         setSearching(null)
@@ -60,9 +63,10 @@ export default function useMatchQueue() {
     })
     socket.on('match:found', matched)
     socket.on('challenge:accepted', matched)
-    const updateChallenges = () => setChallengeRevision(value => value + 1)
+    const updateChallenges = () => setSocialUpdate({ scope: 'challenges' })
     socket.on('challenge:received', updateChallenges)
     socket.on('challenge:closed', updateChallenges)
+    socket.on('friends:changed', change => setSocialUpdate({ scope: 'friends', ...change }))
     socket.on('queue:suggestion', value => setSuggestion(value.kind === 'PLAY_AI'))
     socket.connect()
     return () => {
@@ -75,9 +79,14 @@ export default function useMatchQueue() {
   const start = useCallback(async (timeControl) => {
     if (selection.current) return
     const socket = socketRef.current
+    if (!socket?.connected) {
+      setError(socket ? 'Matchmaking is disconnected. Reconnect to start your search.' : 'Connect to the arena server to find a human opponent.')
+      return
+    }
     selection.current = timeControl
     setSearching(timeControl)
-    setSince(Date.now())
+    setSince(null)
+    setOtherPlayers(null)
     setError('')
     setSuggestion(false)
     try {
@@ -92,16 +101,20 @@ export default function useMatchQueue() {
   }, [])
 
   const cancel = useCallback(async () => {
+    const socket = socketRef.current
     try {
-      await send(socketRef.current, 'queue:leave', {})
+      const result = await send(socket, 'queue:leave', {})
+      if (socketRef.current !== socket) return false
       selection.current = null
       setSearching(null)
       setSince(null)
       setSuggestion(false)
+      return result.left !== false
     } catch (err) {
-      setError(err.message)
+      if (socketRef.current === socket) setError(err.message)
+      return false
     }
   }, [])
 
-  return { searching, since, suggestion, ready, error, start, cancel, challengeRevision, retry: () => socketRef.current?.connect() }
+  return { searching, since, otherPlayers, suggestion, ready, error, start, cancel, socialUpdate, retry: () => socketRef.current?.connect() }
 }
