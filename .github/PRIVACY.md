@@ -6,4 +6,8 @@ Usernames, ratings, leaderboard entries, and match history can appear publicly. 
 
 When the operator enables an external coach provider, move explanations may send chess positions, moves, engine evaluations, and suggested lines to that provider. The browser's Stockfish opponent runs locally.
 
+Use **Settings → Manage account** to download your data, generate a one-time recovery code, revoke your sessions, or delete a personal player account. Deletion removes the profile, sign-in credentials, friendships, invitations, and authored chat. Opponents keep their game and rating records with the name shown as **Deleted player**. Moderation decisions retain case references. Encrypted recovery copies expire under the backup retention policy.
+
+If recovery email is enabled, Maileroo receives your email address and one-time code to deliver the reset message.
+
 For privacy questions or requests about your account, contact [mail@0xarchit.is-a.dev](mailto:mail@0xarchit.is-a.dev). Share personal information privately.

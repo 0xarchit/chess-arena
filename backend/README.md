@@ -49,6 +49,10 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Public demo | `POST /auth/demo` | Send `{ account: "arena_riya" }` to sign in to a seeded demo identity when demo sign-in has been configured. |
 | Refresh token | `POST /auth/refresh` | Send `{ refreshToken }` to rotate both tokens. Run one refresh at a time and reconnect sockets with the new access token. |
 | Signed in | `GET /auth/me`, `POST /auth/logout` | Current user, or revoke the session and disconnect its sockets. |
+| Signed in | `POST /auth/logout-all` | Revoke every session and disconnect its sockets. Use individual sign-out for shared demo accounts. |
+| Player | `POST /auth/recovery/code` | Verify `{ password }` and generate one single-use recovery code. Save it privately. Generating a new code replaces the previous one. |
+| Public | `GET /auth/recovery/options`, `POST /auth/recovery/email`, `POST /auth/recovery/reset` | Check email availability, request a code with `{ email }`, or reset with `{ code, password }`. Password reset revokes existing sessions. Email uses a Maileroo sending key in `MAILEROO_API_KEY` and a verified address in `MAILEROO_SENDER`. |
+| Player | `GET /auth/account/export`, `DELETE /auth/account` | Download your account data or confirm deletion with `{ password }`. Opponents retain their PGNs and rating history with the deleted player anonymised. |
 | Public | `GET /platform`, `GET /games/live` | Online user count and paginated live games. Search by player username and sort by `createdAt` or `-createdAt`. Each game includes `fen`, `turn`, `moveNo`, `lastMove` (square pair or null), and the current spectator connection count in `viewers`. |
 | Player | `GET /games/active` | Your current games and their IDs, colours, and deadlines. Optional `mode` filters human and AI games. |
 | Player | `POST /friends/requests`, `GET /friends` | Send a request with `{ username }` and list relationships by `status=INCOMING`, `OUTGOING`, or `ACCEPTED` (default). |
