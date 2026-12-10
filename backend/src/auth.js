@@ -5,7 +5,7 @@ import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { Login, User } from './db.js';
-import { demoAdminIdentity } from './demo-admin.js';
+import { demoAccounts, reservedDemoIdentity } from './demo-admin.js';
 import { ArenaError, ok } from './http.js';
 
 export const usernameInput = z.string().trim().regex(/^[A-Za-z0-9_]{3,24}$/);
@@ -17,6 +17,7 @@ const login = z.object({
   password: z.string().min(1).max(72),
   role: z.enum(['PLAYER', 'ADMIN']).optional(),
 });
+const demoLogin = z.object({ account: usernameInput });
 const refresh = z.object({ refreshToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const accessLifetime = 7200;
 const sessionLifetime = 14 * 24 * 60 * 60 * 1000;
@@ -24,6 +25,7 @@ const newRefreshToken = () => randomBytes(32).toString('base64url');
 const hashToken = token => createHash('sha256').update(token).digest('hex');
 const dummyHash = await bcrypt.hash(randomUUID(), 12);
 const unauthorized = () => new ArenaError(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+const invalidCredentials = () => new ArenaError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
 export const forbidden = () => new ArenaError(403, 'FORBIDDEN', 'You do not have permission for this action.');
 export const banned = () => new ArenaError(403, 'ACCOUNT_BANNED', 'This account has been banned.');
 
@@ -96,7 +98,7 @@ export function createAuth(config, revokeSockets) {
   }));
   const signUp = async (req, res) => {
     const input = register.parse(req.body);
-    if (input.username.toLowerCase() === demoAdminIdentity.usernameKey || input.email === demoAdminIdentity.email) {
+    if (reservedDemoIdentity(input.username.toLowerCase(), input.email)) {
       throw new ArenaError(409, 'CONFLICT', 'That username or email is reserved.');
     }
     const user = await User.create({
@@ -110,13 +112,26 @@ export function createAuth(config, revokeSockets) {
     const input = login.parse(req.body);
     const user = await User.findOne({ email: input.email }).select('+passwordHash');
     if (!(await bcrypt.compare(input.password, user?.passwordHash ?? dummyHash)) || !user) {
-      throw new ArenaError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
+      throw invalidCredentials();
     }
+    const demo = demoAccounts.get(user.usernameKey);
+    if (demo?.email === input.email && demo.role === user.role &&
+      (!user.isDemo || config.DEMO_PASSWORD !== input.password)) throw invalidCredentials();
     const portalRole = user.role === 'DEMO_ADMIN' ? 'ADMIN' : user.role;
     if (input.role && input.role !== portalRole) {
       const portal = input.role === 'ADMIN' ? 'player' : 'admin';
       throw new ArenaError(403, 'WRONG_SIGN_IN', `Use the ${portal} sign-in for this account.`);
     }
+    if (user.isBanned) throw banned();
+    ok(res, await issue(user));
+  });
+  routes.post('/demo', async (req, res) => {
+    const { account: key } = demoLogin.parse(req.body);
+    const identity = demoAccounts.get(key);
+    const unavailable = () => new ArenaError(404, 'DEMO_UNAVAILABLE', 'This demo account is unavailable.');
+    if (!config.DEMO_PASSWORD || !identity) throw unavailable();
+    const user = await User.findOne({ ...identity, isDemo: true }).select('+passwordHash');
+    if (!user || !(await bcrypt.compare(config.DEMO_PASSWORD, user.passwordHash))) throw unavailable();
     if (user.isBanned) throw banned();
     ok(res, await issue(user));
   });

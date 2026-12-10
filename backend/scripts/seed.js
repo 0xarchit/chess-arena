@@ -1,14 +1,10 @@
 import bcrypt from 'bcryptjs';
 import { Chess } from 'chess.js';
 import mongoose from 'mongoose';
-import { connectDb, Game, User } from '../src/db.js';
+import { connectDb, Game, Login, User } from '../src/db.js';
 import { createGameService } from '../src/games.js';
-import { migrateDemoAdmin } from '../src/demo-admin.js';
+import { demoAccounts, demoPlayers, migrateDemoAdmin, validDemoPassword } from '../src/demo-admin.js';
 
-const demos = [
-  ['arena_riya', 1200], ['arena_kabir', 1260], ['arena_asha', 1030],
-  ['arena_dev', 1520], ['arena_isha', 1720], ['arena_veer', 1340],
-];
 const openings = [
   ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'],
   ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6'],
@@ -17,27 +13,36 @@ const openings = [
 ];
 const clockOptions = ['3+2', '1+0', '10+0', '5+0'];
 
-async function getDemoUser(username, role, rating, passwordHash) {
-  const email = `${username}@example.test`;
-  const existing = await User.findOne({ usernameKey: username, email, role });
-  if (existing) return existing.id;
-  const user = await User.create({
-    username, usernameKey: username, email, role, passwordHash,
-    ratings: { bullet: rating, blitz: rating, rapid: rating },
+async function getDemoUser(username, rating, password, passwordHash) {
+  const identity = demoAccounts.get(username);
+  return mongoose.connection.transaction(async session => {
+    const existing = await User.findOne(identity).select('+passwordHash').session(session);
+    if (existing) {
+      const passwordChanged = !(await bcrypt.compare(password, existing.passwordHash));
+      if (passwordChanged || !existing.isDemo) {
+        await User.updateOne({ _id: existing.id }, { isDemo: true, passwordHash }, { session });
+        await Login.deleteMany({ userId: existing.id }, { session });
+      }
+      return existing.id;
+    }
+    const [user] = await User.create([{
+      ...identity, username, isDemo: true, passwordHash,
+      ratings: { bullet: rating, blitz: rating, rapid: rating },
+    }], { session });
+    return user.id;
   });
-  return user.id;
 }
 
 async function seed() {
-  const { MONGO_URI, DEMO_PASSWORD = 'ArenaDemo2026', ELO_K = '32' } = process.env;
+  const { MONGO_URI, DEMO_PASSWORD, ELO_K = '32' } = process.env;
   if (!MONGO_URI) throw new Error('Set MONGO_URI before running the seed script.');
-  if (DEMO_PASSWORD.length < 8 || Buffer.byteLength(DEMO_PASSWORD) > 72) throw new Error('Demo password must be 8–72 UTF-8 bytes.');
+  if (!validDemoPassword(DEMO_PASSWORD)) throw new Error('Set DEMO_PASSWORD before seeding. Use 8–72 UTF-8 bytes.');
   await connectDb(MONGO_URI);
   await migrateDemoAdmin();
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
   const users = [];
-  for (const [name, rating] of demos) users.push(await getDemoUser(name, 'PLAYER', rating, passwordHash));
-  await getDemoUser('arena_admin', 'DEMO_ADMIN', 1200, passwordHash);
+  for (const [name, rating] of demoPlayers) users.push(await getDemoUser(name, rating, DEMO_PASSWORD, passwordHash));
+  await getDemoUser('arena_admin', 1200, DEMO_PASSWORD, passwordHash);
   const games = createGameService({ ABORT_WINDOW_MS: 20000, ELO_K: Number(ELO_K) }, async () => {});
   const finished = await Game.countDocuments({
     white: { $in: users }, black: { $in: users },

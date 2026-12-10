@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { usernameInput } from '../src/auth.js';
 import { connectDb, User } from '../src/db.js';
-import { demoAdminIdentity } from '../src/demo-admin.js';
+import { reservedDemoIdentity } from '../src/demo-admin.js';
 
 try {
   const username = usernameInput.safeParse(process.env.ADMIN_USERNAME);
@@ -13,7 +13,7 @@ try {
     throw new Error('Set a valid ADMIN_USERNAME, ADMIN_EMAIL, and ADMIN_PASSWORD (12–72 UTF-8 bytes).');
   }
   const usernameKey = username.data.toLowerCase();
-  if (usernameKey === demoAdminIdentity.usernameKey || email.data === demoAdminIdentity.email) {
+  if (reservedDemoIdentity(usernameKey, email.data)) {
     throw new Error('Choose a private identity for the full-access administrator.');
   }
   await connectDb(process.env.MONGO_URI);

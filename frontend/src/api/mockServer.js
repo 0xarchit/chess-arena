@@ -11,8 +11,6 @@
 const LS_USERS = 'ca.mockUsers'
 const LS_SEED = 'ca.mockSeed'
 
-const DEMO_PASSWORD = 'Demo@1234'
-
 function seeded() {
   const raw = localStorage.getItem(LS_SEED)
   if (raw) return JSON.parse(raw)
@@ -176,15 +174,18 @@ async function mockServer(method, path, { body, token }) {
     return { user: publicUser(user), accessToken: makeToken(user) }
   }
 
+  if (parts[0] === 'auth' && parts[1] === 'demo' && method === 'POST') {
+    const user = seeded().users.find(u => u.username === body.account && u.role === 'PLAYER')
+    if (!user) return err(404, 'DEMO_UNAVAILABLE', 'This demo account is unavailable.')
+    return { user: publicUser(user), accessToken: makeToken(user) }
+  }
+
   if (parts[0] === 'auth' && parts[1] === 'login' && method === 'POST') {
     const { username, password, role } = body
     const reg = registered().find(
       (u) => u.username === username || u.email === username,
     )
-    const demo = seeded().users.find(
-      (u) => (u.username === username || u.email === username) && password === DEMO_PASSWORD,
-    )
-    const user = reg && reg.password === password ? reg : demo
+    const user = reg && reg.password === password ? reg : null
     if (!user) return err(401, 'BAD_CREDENTIALS', 'Wrong username or password.')
     if (role && role !== user.role) return err(403, 'WRONG_SIGN_IN', 'Use the player sign-in for this account.')
     return { user: publicUser(user), accessToken: makeToken(user) }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { io } from 'socket.io-client';
 import { createArena } from '../src/app.js';
@@ -35,6 +36,7 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   uri.pathname = `/chess_arena_${randomUUID().replaceAll('-', '')}_test`;
   const config = readConfig({
     MONGO_URI: uri.href, JWT_SECRET: 'integration-test-secret-with-32-characters', ABORT_WINDOW_MS: '3000', ANALYSIS_DEPTH: '5',
+    DEMO_PASSWORD: randomUUID(),
   });
   await connectDb(config.MONGO_URI);
   const arena = createArena(config);
@@ -94,8 +96,20 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   });
   const legacyDemo = (await logInDemo()).body.data;
   await migrateDemoAdmin();
-  const demo = (await logInDemo()).body.data;
+  const demoLogin = account => request('/auth/demo', { method: 'POST', body: { account } });
+  assert.equal((await logInDemo()).status, 401);
+  assert.equal((await demoLogin('arena_admin')).status, 404);
+  const demoHash = await bcrypt.hash(config.DEMO_PASSWORD, 4);
+  await User.updateOne({ usernameKey: 'arena_admin' }, { isDemo: true, passwordHash: demoHash });
+  await User.create({
+    username: 'arena_riya', usernameKey: 'arena_riya', email: 'arena_riya@example.test',
+    isDemo: true, passwordHash: demoHash,
+  });
+  const demo = (await demoLogin('arena_admin')).body.data;
   assert.equal(demo.user.role, 'DEMO_ADMIN');
+  assert.equal((await demoLogin('arena_riya')).body.data.user.role, 'PLAYER');
+  assert.equal((await demoLogin('admin')).status, 404);
+  assert.equal((await logInDemo()).status, 401);
   assert.equal((await request('/auth/me', { token: legacyDemo.accessToken })).status, 401);
   assert.equal((await request('/admin/stats', { token: demo.accessToken })).status, 403);
   assert.equal((await request(`/admin/users/${bob.user.id}`, {

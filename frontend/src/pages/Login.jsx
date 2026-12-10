@@ -1,22 +1,20 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
-import { ArrowRight, Check, Eye, EyeOff, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, ShieldCheck, UserRound } from 'lucide-react'
 import { useSession } from '../auth/SessionContext.jsx'
 import { USE_MOCK } from '../api/client.js'
 import ArenaAuth from '../components/ArenaAuth.jsx'
 
 const demoPlayers = [
-  { name: 'Riya', username: 'riya', email: 'arena_riya@example.test' },
-  { name: 'Kabir', username: 'kabir', email: 'arena_kabir@example.test' },
+  { name: 'Riya', username: 'riya' },
+  { name: 'Kabir', username: 'kabir' },
 ]
-const demoAdmin = { name: 'Admin', email: 'arena_admin@example.test' }
+const demoAdmin = { name: 'Admin', username: 'admin' }
 
 export default function Login({ admin = false }) {
-  const { login } = useSession()
+  const { login, loginDemo } = useSession()
   const navigate = useNavigate()
   const location = useLocation()
-  const submitButton = useRef(null)
-  const demoPassword = USE_MOCK && !admin ? 'Demo@1234' : 'ArenaDemo2026'
 
   const [form, setForm] = useState({ email: '', password: '' })
   const [show, setShow] = useState(false)
@@ -36,13 +34,11 @@ export default function Login({ admin = false }) {
     return Object.keys(errs).length === 0
   }
 
-  async function onSubmit(e) {
-    e.preventDefault()
+  async function signIn(action) {
     setApiError('')
-    if (!validate()) return
     setPending(true)
     try {
-      await login(form.email.trim(), form.password, admin ? 'ADMIN' : 'PLAYER')
+      await action()
       navigate(admin ? '/admin' : location.state?.from || '/', { replace: true })
     } catch (err) {
       setApiError(err.message || 'Sign-in failed. Please try again.')
@@ -51,13 +47,10 @@ export default function Login({ admin = false }) {
     }
   }
 
-  function fillDemo(account) {
-    const mockPlayer = USE_MOCK && !admin
-    setForm({ email: mockPlayer ? account.username : account.email, password: demoPassword })
-    setShow(false)
-    setFieldErrors({})
+  function onSubmit(e) {
+    e.preventDefault()
     setApiError('')
-    submitButton.current?.focus()
+    if (validate()) void signIn(() => login(form.email.trim(), form.password, admin ? 'ADMIN' : 'PLAYER'))
   }
 
   const related = admin
@@ -106,23 +99,23 @@ export default function Login({ admin = false }) {
           </div>
           {fieldErrors.password && <span id="login-password-error" className="error">{fieldErrors.password}</span>}
         </div>
-        <button className="btn primary block" ref={submitButton} disabled={pending} type="submit">
+        <button className="btn primary block" disabled={pending} type="submit">
           {pending ? 'Signing in…' : 'Sign in'} <ArrowRight aria-hidden="true" />
         </button>
       </form>
       {(!admin || !USE_MOCK) && <fieldset className="arena-auth-demo" disabled={pending}>
         <legend>{admin ? 'Demo admin' : 'Demo players'}</legend>
         <div className="arena-auth-demo-options">
-          {(admin ? [demoAdmin] : demoPlayers).map(account => {
-            const selected = form.email === (USE_MOCK ? account.username : account.email) && form.password === demoPassword
-            return (
-              <button className="btn ghost" key={account.email} type="button" onClick={() => fillDemo(account)}
-                data-selected={selected} aria-label={`Fill ${account.name} credentials`}>
-                {selected ? <Check aria-hidden="true" /> : admin ? <ShieldCheck aria-hidden="true" /> : <UserRound aria-hidden="true" />}
-                {account.name}
-              </button>
-            )
-          })}
+          {(admin ? [demoAdmin] : demoPlayers).map(({ name, username }) => (
+            <button className="btn ghost" key={username} type="button" aria-label={`Sign in as demo ${name}`}
+              onClick={() => {
+                setFieldErrors({})
+                void signIn(() => loginDemo(USE_MOCK ? username : `arena_${username}`))
+              }}>
+              {admin ? <ShieldCheck aria-hidden="true" /> : <UserRound aria-hidden="true" />}
+              {name}
+            </button>
+          ))}
         </div>
       </fieldset>}
     </ArenaAuth>

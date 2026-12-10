@@ -1,9 +1,12 @@
 import { z } from 'zod';
+import { validDemoPassword } from './demo-admin.js';
 
 const settings = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   MONGO_URI: z.string().min(1),
   JWT_SECRET: z.string().min(32),
+  DEMO_PASSWORD: z.preprocess(value => value || undefined,
+    z.string().refine(validDemoPassword, 'Use a demo password of 8 to 72 bytes.').optional()),
   CLIENT_URL: z.string().default('http://localhost:5173'),
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   ELO_K: z.coerce.number().int().min(1).max(100).default(32),
