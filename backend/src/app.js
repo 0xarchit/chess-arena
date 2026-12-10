@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { extname } from 'node:path';
+import { extname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
@@ -21,6 +21,7 @@ import { ArenaError, errorHandler, notFound, ok } from './http.js';
 const frontendDir = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
 const frontendIndex = fileURLToPath(new URL('../../frontend/dist/index.html', import.meta.url));
 const reservedPaths = /^\/(?:api|socket\.io|health|livez|readyz|assets|stockfish)(?:\/|$)/i;
+const versionedAsset = /^(?:assets\/[^/]+-[\w-]{8}\.[\w.]+|stockfish\/\d+\.\d+\.\d+\/stockfish\.(?:js|wasm))$/;
 
 export function createArena(config) {
   const app = express();
@@ -41,7 +42,15 @@ export function createArena(config) {
   }));
   app.use(cors({ origin: config.origins, exposedHeaders: ['Content-Disposition'] }));
   const serveFrontend = existsSync(frontendIndex);
-  if (serveFrontend) app.use(express.static(frontendDir));
+  if (serveFrontend) {
+    app.use(express.static(frontendDir, {
+      setHeaders(res, filename) {
+        if (versionedAsset.test(relative(frontendDir, filename).split(sep).join('/'))) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    }));
+  }
   app.use(express.json({ limit: '32kb' }));
   app.use(rateLimit({
     windowMs: 60 * 1000, limit: 400, standardHeaders: 'draft-8', legacyHeaders: false,

@@ -19,7 +19,7 @@ const defaultSetup = { level: 4, colour: 'random', timeControl: '5+0' }
 const opposite = (side) => side === 'w' ? 'b' : 'w'
 const finished = (game) => game.status !== 'ACTIVE'
 const labelColour = (side) => side === 'w' ? 'White' : 'Black'
-const workerUrl = `${import.meta.env.BASE_URL}stockfish/stockfish.js`
+const workerUrl = `${import.meta.env.BASE_URL}stockfish/${__STOCKFISH_VERSION__}/stockfish.js`
 const reasons = {
   CHECKMATE: 'Checkmate',
   STALEMATE: 'Stalemate',
