@@ -87,7 +87,7 @@ function capturedThrough(initialFen, moves, ply) {
   return out
 }
 
-export function BoardTable({ game, position, settings, canMove = false, pending, move, flipped = false, animationKey }) {
+export function BoardTable({ game, position, settings, canMove = false, pending, move, flipped = false, animationKey, premove }) {
   const bottom = flipped ? 'b' : 'w'
   const top = bottom === 'w' ? 'b' : 'w'
   const presence = (side) => game.colour && side !== game.colour ? game.opponentConnected : undefined
@@ -98,6 +98,7 @@ export function BoardTable({ game, position, settings, canMove = false, pending,
       <PlayerClock game={game} colour={top} connected={presence(top)} captures={captured[top]} />
       <ChessBoard {...settings} fen={position.fen} orientation={flipped ? 'black' : 'white'} lastMove={position.lastMove}
         onMove={(uci, _san, promotion) => move(uci, promotion)} readOnly={!canMove} pendingMove={pending}
+        {...premove}
         animationKey={animationKey} optimistic={canMove} enableSounds={!position.viewingHistory} />
       <PlayerClock game={game} colour={bottom} connected={presence(bottom)} captures={captured[bottom]} />
     </section>

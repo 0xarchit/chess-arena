@@ -45,6 +45,7 @@
 .light { --square: var(--board-light); }
 .dark { --square: var(--board-dark); color: #f7efd8; }
 .lastMove { --highlight: #e6bb406b; }
+.premove { --highlight: #6866d7aa; }
 .selected { --highlight: #e9ac42a9; }
 .check { --highlight: #dd4358a8; }
 .rank, .file { position: absolute; font: 700 max(8px, 2.15cqi)/1 var(--font-mono, monospace); }

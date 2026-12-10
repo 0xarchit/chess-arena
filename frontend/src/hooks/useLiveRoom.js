@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createSocket, send } from '../api/realtime.js'
+import { readyPremove } from '../components/premove.js'
 
 const finished = new Set(['FINISHED', 'ABORTED', 'VOIDED'])
 const empty = { state: null, connection: 'connecting', error: '', pending: false }
@@ -16,7 +17,38 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
   const stateRef = useRef(null)
   const savedContext = useRef(null)
   const busy = useRef(false)
+  const premove = useRef(null)
+  const [queuedMove, setQueuedMove] = useState(null)
   const [attempt, setAttempt] = useState(0)
+
+  function cancelPremove() {
+    premove.current = null
+    setQueuedMove(null)
+  }
+
+  function queuePremove({ from, to, promotion }) {
+    const game = stateRef.current
+    if (spectator || !socketRef.current?.connected || busy.current ||
+      game?.status !== 'ACTIVE' || !game.colour || game.turn === game.colour) return
+    const next = { from, to, promotion, moveNo: game.moveNo, positionRevision: game.positionRevision ?? 0 }
+    premove.current = next
+    setQueuedMove(next)
+  }
+
+  function flushPremove() {
+    const queued = premove.current
+    if (!queued?.ready || busy.current) return
+    const game = stateRef.current
+    cancelPremove()
+    if (game?.status === 'ACTIVE' && game.clockRunning && game.turn === game.colour &&
+      game.moveNo === queued.moveNo + 1 && (game.positionRevision ?? 0) === queued.positionRevision &&
+      socketRef.current?.connected) {
+      void command('game:move', {
+        uci: queued.ready.lan, promotion: queued.ready.promotion,
+        moveNo: game.moveNo + 1, positionRevision: queued.positionRevision,
+      })
+    }
+  }
 
   useEffect(() => {
     let alive = true
@@ -27,6 +59,7 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
     if (!sameContext) stateRef.current = null
     savedContext.current = { gameId, token, spectator }
     setRoom({ ...empty, state: stateRef.current })
+    cancelPremove()
     const socket = createSocket(spectator ? undefined : token)
     socketRef.current = socket
     const update = (patch) => {
@@ -43,6 +76,7 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
     const isGame = data => (data.gameId ?? data.id) === gameId
     const join = async () => {
       if (joining) return
+      cancelPremove()
       joining = true
       const epoch = ++joinEpoch
       update({ connection: 'syncing', error: '' })
@@ -63,6 +97,7 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
     socket.on('disconnect', () => {
       joinEpoch++
       joining = false
+      cancelPremove()
       update({ connection: 'offline' })
     })
     socket.on('connect_error', error => update({ connection: 'offline', error: error.message }))
@@ -73,6 +108,7 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
       const latest = stateRef.current
       if (latest && (comparePosition(value, latest) < 0 ||
         (finished.has(latest.status) && !finished.has(value.status)))) return
+      cancelPremove()
       const positionChanged = latest?.fen !== value.fen || latest?.positionRevision !== value.positionRevision
       const snapshotVersion = (latest?.snapshotVersion ?? 0) + Number(positionChanged)
       receive({ ...latest, ...value, snapshotVersion, drawOffer: value.drawOffer ?? null, receivedAt: Date.now() })
@@ -88,17 +124,27 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
         void join()
         return
       }
-      receive({
+      const next = {
         ...latest,
         ...value,
         moves: [...latest.moves, { san: value.san, uci: value.uci, fen: value.fen, by: value.by, at: value.at }],
         receivedAt: Date.now(),
-      })
+      }
+      receive(next)
+      const queued = premove.current
+      if (queued) {
+        const ready = readyPremove(queued, latest, next)
+        if (ready) {
+          premove.current = { ...queued, ready }
+          flushPremove()
+        } else cancelPremove()
+      }
       update({ takebackNotice: '' })
     })
 
     socket.on('game:over', value => {
       if (!isGame(value) || !stateRef.current) return
+      cancelPremove()
       receive({ ...stateRef.current, ...value, clockRunning: false, receivedAt: Date.now() })
     })
 
@@ -164,6 +210,7 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
       if (socketRef.current === socket) setRoom(current => ({ ...current, error: err.message }))
       if (socket?.connected && (['STALE_MOVE', 'SOCKET_TIMEOUT'].includes(err.code) ||
         (err.code === 'CONFLICT' && event.startsWith('game:takeback-')))) {
+        cancelPremove()
         void send(socket, spectator ? 'watch:join' : 'game:join', { gameId }).catch(() => {})
       }
       return false
@@ -171,12 +218,13 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
       if (socketRef.current === socket) {
         busy.current = false
         setRoom(current => ({ ...current, pending: false }))
+        flushPremove()
       }
     }
   }
 
   return {
-    ...room, command,
+    ...room, command, queuedMove, queuePremove, cancelPremove,
     move: (uci, promotion) => command('game:move', {
       uci, promotion,
       moveNo: (stateRef.current?.moveNo ?? 0) + 1,

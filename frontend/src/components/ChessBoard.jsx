@@ -3,6 +3,7 @@ import { Chess } from 'chess.js'
 import ChessPiece from './ChessPiece.jsx'
 import { chessTransition, layerPosition, moveDuration, pieceList, reconcilePieces } from './chessMotion.js'
 import { playChessSound } from '../hooks/chessSounds.js'
+import { premoveChoices } from './premove.js'
 import styles from './ChessBoard.module.css'
 
 const pieceName = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' }
@@ -116,6 +117,7 @@ function Board({
   chess, fen, orientation = 'white', onMove, readOnly = false, lastMove, pendingMove = false,
   theme = 'olive', showCoordinates = true, showHints = true, showLastMove = true,
   optimistic = false, animate = true, animationKey, enableSounds = false,
+  premoveColour, queuedMove, onPremove, onCancelPremove,
 }) {
   const [selection, setSelection] = useState(null)
   const [promotion, setPromotion] = useState(null)
@@ -127,10 +129,12 @@ function Board({
   const ignoreClick = useRef(0)
   const locked = useRef(null)
   const prediction = local?.before === fen && local?.key === animationKey ? local : null
-  const interactive = !readOnly && !pendingMove && Boolean(onMove) && !prediction
+  const choosingPremove = Boolean(premoveColour && onPremove)
+  const interactive = (choosingPremove || (!readOnly && Boolean(onMove))) && !pendingMove && !prediction
+  const inputColour = choosingPremove ? premoveColour : chess.turn()
   const selected = interactive && selection?.fen === fen ? selection.square : null
   const choices = interactive && promotion?.fen === fen ? promotion.options : null
-  const legal = selected ? chess.moves({ square: selected, verbose: true }) : []
+  const legal = selected && !choosingPremove ? chess.moves({ square: selected, verbose: true }) : []
   const display = prediction?.after ?? fen
   const visible = useMemo(() => display === fen ? chess : new Chess(display), [chess, display, fen])
   const marked = prediction ?? lastMove
@@ -156,6 +160,7 @@ function Board({
     if (locked.current) return
     setSelection(null)
     setPromotion(null)
+    if (choosingPremove) return onPremove(move)
     if (!optimistic) return onMove(move.lan, move.san, move.promotion)
     const proposed = { before: fen, after: move.after, key: animationKey, from: move.from, to: move.to }
     locked.current = proposed
@@ -175,7 +180,10 @@ function Board({
 
   function consider(from, to) {
     if (!interactive || !from || !to) return false
-    const options = chess.moves({ square: from, verbose: true }).filter(move => move.to === to)
+    const piece = chess.get(from)
+    if (piece?.color !== inputColour) return false
+    const options = choosingPremove ? premoveChoices(piece, from, to) :
+      chess.moves({ square: from, verbose: true }).filter(move => move.to === to)
     if (!options.length) return false
     if (options.length > 1) setPromotion({ fen, options })
     else submit(options[0])
@@ -186,14 +194,15 @@ function Board({
     if (!interactive || choices || (event.detail && performance.now() < ignoreClick.current)) return
     if (selected === square) setSelection(null)
     else if (!consider(selected, square)) {
-      setSelection(piece?.color === chess.turn() ? { fen, square } : null)
+      setSelection(piece?.color === inputColour ? { fen, square } : null)
     }
   }
 
   function navigate(event, index) {
-    if (event.key === 'Escape' && interactive && selected && !choices) {
+    if (event.key === 'Escape' && interactive && (selected || queuedMove) && !choices) {
       event.stopPropagation()
       setSelection(null)
+      if (queuedMove) onCancelPremove?.()
       return
     }
     const direction = directions[event.key]
@@ -248,12 +257,14 @@ function Board({
           const highlighted = showLastMove && (marked?.from === square || marked?.to === square)
           const inCheck = piece?.type === 'k' && piece.color === checked
           const target = legal.some(move => move.to === square)
-          const movable = interactive && !choices && piece?.color === chess.turn()
+          const premoveSquare = queuedMove?.from === square || queuedMove?.to === square
+          const movable = interactive && !choices && piece?.color === inputColour
           const className = [
             styles.square, (row + col) % 2 ? styles.dark : styles.light,
-            highlighted && styles.lastMove, inCheck && styles.check, selected === square && styles.selected,
+            highlighted && styles.lastMove, premoveSquare && styles.premove,
+            inCheck && styles.check, selected === square && styles.selected,
           ].filter(Boolean).join(' ')
-          const label = `${square}${piece ? `, ${piece.color === 'w' ? 'White' : 'Black'} ${pieceName[piece.type]}` : ''}${inCheck ? ', in check' : ''}${target ? ', legal destination' : ''}`
+          const label = `${square}${piece ? `, ${piece.color === 'w' ? 'White' : 'Black'} ${pieceName[piece.type]}` : ''}${inCheck ? ', in check' : ''}${target ? ', legal destination' : ''}${premoveSquare ? ', premove' : ''}`
           return (
             <button key={square} type="button" className={className} aria-label={label} aria-disabled={!interactive || Boolean(choices)}
               data-chess-square={square} data-draggable={movable}
