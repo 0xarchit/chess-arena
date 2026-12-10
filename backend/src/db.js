@@ -15,8 +15,12 @@ const user = new Schema({
   usernameKey: { type: String, required: true, unique: true },
   email: { type: String, required: true, unique: true, select: false },
   passwordHash: { type: String, required: true, select: false },
-  role: { type: String, enum: ['PLAYER', 'ADMIN', 'DEMO_ADMIN'], default: 'PLAYER' },
+  role: { type: String, enum: ['PLAYER', 'ADMIN', 'DEMO_ADMIN', 'DELETED'], default: 'PLAYER' },
   isDemo: { type: Boolean, default: false },
+  sessionVersion: { type: Number, default: 0 },
+  recoveryHash: { type: String, select: false, unique: true, sparse: true },
+  resetHash: { type: String, select: false, unique: true, sparse: true },
+  resetExpiresAt: { type: Date, select: false },
   isBanned: { type: Boolean, default: false },
   flagged: { type: Boolean, default: false },
   ratings: Object.fromEntries(categories.map(key => [key, { type: Number, default: 1200 }])),
@@ -29,6 +33,7 @@ const login = new Schema({
   userId: indexedId,
   expiresAt: { type: Date, required: true, expires: 0 },
   accessId: String,
+  sessionVersion: Number,
   refreshHash: { type: String, unique: true, sparse: true, select: false },
 });
 const move = new Schema({

@@ -63,7 +63,7 @@ export function createArena(config) {
     new ArenaError(503, 'NOT_READY', 'The arena is not ready.')));
 
   const realtime = createRealtime(server, config, () => ready, telemetry.observe);
-  const auth = createAuth(config, realtime.disconnectSession, () => publicCache.invalidate('leaderboard'));
+  const auth = createAuth(config, realtime.disconnectSession, publicCache, realtime.disconnectUser);
   const games = createGameService(config, result => {
     const { game, moved, started, ended, voided, takeback } = result;
     if (game.mode !== 'AI' && (moved || started || ended || voided || takeback?.type === 'accept')) {
