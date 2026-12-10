@@ -44,7 +44,7 @@ export default function Layout() {
               return <NavLink key={to} end={to === '/'} className={({ isActive }) => isActive && !activeLive ? 'active' : undefined} to={to}><Icon />{label}</NavLink>
             })}
             {user && <NavLink to={`/u/${encodeURIComponent(user.username)}`}><CircleUserRound />Profile</NavLink>}
-            {user?.role === 'ADMIN' && <NavLink to="/admin"><Shield />Admin</NavLink>}
+            {['ADMIN', 'DEMO_ADMIN'].includes(user?.role) && <NavLink to="/admin"><Shield />Admin</NavLink>}
           </nav>
         )}
         <div className="arena-identity">

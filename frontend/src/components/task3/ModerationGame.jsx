@@ -8,12 +8,13 @@ const stateLabels = {
   ACTIVE: 'Live', WAITING: 'Waiting', FINISHED: 'Finished', ABORTED: 'Aborted', VOIDED: 'Voided',
 }
 
-export default function ModerationGame({ id, reportedId, onVoid }) {
+export default function ModerationGame({ id, reportedId, onVoid, sample }) {
   const load = useCallback((opts) => reviewApi.snapshot(id, opts), [id])
-  const { data: game, loading, error, refresh } = useTask3Resource(load)
+  const { data, loading, error, refresh } = useTask3Resource(load, !sample)
+  const game = sample ?? data
 
-  if (loading) return <LoadingState label="Loading game evidence…" />
-  if (error) return <ErrorState title="Game evidence unavailable" message={error} onRetry={refresh} />
+  if (!sample && loading) return <LoadingState label="Loading game evidence…" />
+  if (!sample && error) return <ErrorState title="Game evidence unavailable" message={error} onRetry={refresh} />
 
   const complete = game.status === 'FINISHED'
   const current = game.status === 'ACTIVE' || game.status === 'WAITING'
@@ -36,10 +37,11 @@ export default function ModerationGame({ id, reportedId, onVoid }) {
         <div><dt>Result</dt><dd>{game.result && game.result !== '*' ? game.result : '—'}</dd></div>
       </dl>
       <div className="task3-actions">
-        {(complete || game.status === 'VOIDED') && <Link className="btn" to={`/review/${id}`}>Open game review</Link>}
+        {!sample && (complete || game.status === 'VOIDED') && <Link className="btn" to={`/review/${id}`}>Open game review</Link>}
+        {sample && <span className="task3-muted">{game.moves.map(move => move.san).join(' · ')}</span>}
         {current && <Link className="btn" to={`/watch/${id}`}>Watch game</Link>}
-        {complete && <button type="button" className="btn danger" onClick={() => onVoid(id)}>Void finished game</button>}
-        <button type="button" className="btn ghost" onClick={refresh}>Refresh game</button>
+        {complete && onVoid && <button type="button" className="btn danger" onClick={() => onVoid(id)}>Void finished game</button>}
+        {!sample && <button type="button" className="btn ghost" onClick={refresh}>Refresh game</button>}
       </div>
     </div>
   )

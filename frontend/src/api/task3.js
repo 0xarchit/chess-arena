@@ -28,9 +28,9 @@ const patch = (path, body) => request('PATCH', path, { body })
 
 export const adminApi = {
   stats: (opts) => get('/admin/stats', opts),
-  users: (page, search, opts) => get(`/admin/users?${query({ page, limit: 10, search })}`, opts),
+  users: (page, search, state, opts) => get(`/admin/users?${query({ page, limit: 10, search, ...(state && { state }) })}`, opts),
   reports: (page, status, opts) => get(`/admin/reports?${query({ page, limit: 10, ...(status && { status }) })}`, opts),
   updateUser: (id, changes) => patch(`/admin/users/${encodeURIComponent(id)}`, changes),
-  reviewReport: (id, status) => patch(`/admin/reports/${encodeURIComponent(id)}`, { status }),
-  voidGame: (id) => patch(`/admin${game(id)}/void`),
+  reviewReport: (id, status, reason) => patch(`/admin/reports/${encodeURIComponent(id)}`, { status, reason }),
+  voidGame: (id, reason) => patch(`/admin${game(id)}/void`, { reason }),
 }

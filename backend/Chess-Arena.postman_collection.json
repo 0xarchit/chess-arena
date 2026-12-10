@@ -461,7 +461,7 @@
             "url": "{{origin}}/api/v1/admin/reports/{{reportId}}",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"UPHELD\"\n}",
+              "raw": "{\n  \"status\": \"UPHELD\",\n  \"reason\": \"Reviewed the game evidence.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -477,7 +477,7 @@
             "url": "{{origin}}/api/v1/admin/users/{{playerId}}",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"isBanned\": true\n}",
+              "raw": "{\n  \"isBanned\": true,\n  \"reason\": \"Reviewed the account activity.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -490,7 +490,12 @@
           "name": "Void a finished game",
           "request": {
             "method": "PATCH",
-            "url": "{{origin}}/api/v1/admin/games/{{gameId}}/void"
+            "url": "{{origin}}/api/v1/admin/games/{{gameId}}/void",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Reviewed the game evidence.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            }
           }
         }
       ]

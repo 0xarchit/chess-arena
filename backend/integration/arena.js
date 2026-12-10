@@ -5,7 +5,8 @@ import mongoose from 'mongoose';
 import { io } from 'socket.io-client';
 import { createArena } from '../src/app.js';
 import { readConfig } from '../src/config.js';
-import { Game, connectDb, User } from '../src/db.js';
+import { Game, connectDb, ModerationAudit, User } from '../src/db.js';
+import { migrateDemoAdmin } from '../src/demo-admin.js';
 
 const database = process.env.TEST_MONGO_URI;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -75,6 +76,22 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const bob = await register('bob');
   const admin = await register('admin');
   await User.updateOne({ _id: admin.user.id }, { role: 'ADMIN' });
+  await User.create({
+    username: 'arena_admin', usernameKey: 'arena_admin', email: 'arena_admin@example.test', role: 'ADMIN',
+    passwordHash: (await User.findById(admin.user.id).select('+passwordHash')).passwordHash,
+  });
+  const logInDemo = () => request('/auth/login', {
+    method: 'POST', body: { email: 'arena_admin@example.test', password: 'demo-password', role: 'ADMIN' },
+  });
+  const legacyDemo = (await logInDemo()).body.data;
+  await migrateDemoAdmin();
+  const demo = (await logInDemo()).body.data;
+  assert.equal(demo.user.role, 'DEMO_ADMIN');
+  assert.equal((await request('/auth/me', { token: legacyDemo.accessToken })).status, 401);
+  assert.equal((await request('/admin/stats', { token: demo.accessToken })).status, 403);
+  assert.equal((await request(`/admin/users/${bob.user.id}`, {
+    method: 'PATCH', token: demo.accessToken, body: { isBanned: true, reason: 'Sample action' },
+  })).status, 403);
   assert.equal((await request('/admin/stats', { token: alice.accessToken })).status, 403);
   assert.equal((await request('/admin/stats', { token: admin.accessToken })).status, 200);
   for (const [username, role, expectedStatus] of [
@@ -223,11 +240,21 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   });
   assert.equal(report.status, 201);
   const reportId = report.body.data.id;
-  assert.equal((await request(`/admin/reports/${reportId}`, {
-    method: 'PATCH', token: admin.accessToken, body: { status: 'UPHELD' },
-  })).status, 200);
-  const voidResult = await request(`/admin/games/${gameId}/void`, { method: 'PATCH', token: admin.accessToken });
+  const decisions = await Promise.all(['UPHELD', 'DISMISSED'].map(status => request(`/admin/reports/${reportId}`, {
+    method: 'PATCH', token: admin.accessToken, body: { status, reason: 'Reviewed game evidence' },
+  })));
+  assert.deepEqual(decisions.map(res => res.status).sort(), [200, 409]);
+  assert.equal(await ModerationAudit.countDocuments({ targetId: reportId }), 1);
+  const cases = await request('/admin/reports', { token: admin.accessToken });
+  assert.equal(cases.body.data.items[0].reportedName, 'bob');
+  assert.equal(cases.body.data.items[0].reviewerName, 'admin');
+  const voidGame = () => request(`/admin/games/${gameId}/void`, {
+    method: 'PATCH', token: admin.accessToken, body: { reason: 'Reviewed game evidence' },
+  });
+  const voidResult = await voidGame();
   assert.equal(voidResult.body.data.status, 'VOIDED');
+  assert.equal((await voidGame()).body.data.status, 'VOIDED');
+  assert.equal(await ModerationAudit.countDocuments({ targetId: gameId }), 1);
   assert.equal((await request('/users/alice')).body.data.ratings.blitz, 1200);
   assert.equal((await request('/users/alice')).body.data.ratingHistory.blitz.length, 0);
 
@@ -370,9 +397,11 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
 
   const disconnected = event(b, 'disconnect');
   const ban = await request(`/admin/users/${bob.user.id}`, {
-    method: 'PATCH', token: admin.accessToken, body: { isBanned: true },
+    method: 'PATCH', token: admin.accessToken, body: { isBanned: true, reason: 'Reviewed account activity' },
   });
   assert.equal(ban.status, 200);
+  const bannedAccounts = await request('/admin/users?state=banned&search=bo', { token: admin.accessToken });
+  assert.deepEqual(bannedAccounts.body.data.items.map(user => user.username), ['bob']);
   await disconnected;
   assert.equal((await request('/auth/me', { token: bob.accessToken })).status, 403);
   const oldSocket = event(aiOwner, 'disconnect');

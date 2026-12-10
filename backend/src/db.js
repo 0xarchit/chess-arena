@@ -15,7 +15,7 @@ const user = new Schema({
   usernameKey: { type: String, required: true, unique: true },
   email: { type: String, required: true, unique: true, select: false },
   passwordHash: { type: String, required: true, select: false },
-  role: { type: String, enum: ['PLAYER', 'ADMIN'], default: 'PLAYER' },
+  role: { type: String, enum: ['PLAYER', 'ADMIN', 'DEMO_ADMIN'], default: 'PLAYER' },
   isBanned: { type: Boolean, default: false },
   flagged: { type: Boolean, default: false },
   ratings: Object.fromEntries(categories.map(key => [key, { type: Number, default: 1200 }])),
@@ -84,9 +84,13 @@ friendship.index({ first: 1, second: 1 }, { unique: true });
 const report = new Schema({
   reporterId: String, reportedId: String, gameId: String, reason: String,
   status: { type: String, enum: ['OPEN', 'DISMISSED', 'UPHELD'], default: 'OPEN', index: true },
-  reviewedBy: String,
+  reviewedBy: String, reviewedAt: Date, decisionReason: String,
 }, timestamps);
 report.index({ reporterId: 1, reportedId: 1, gameId: 1 }, { unique: true });
+const moderationAudit = new Schema({
+  actorId: String, targetType: String, targetId: String, action: String, reason: String, at: Date,
+});
+moderationAudit.index({ targetType: 1, targetId: 1, at: -1 });
 const chat = new Schema({
   gameId: String, userId: String, username: String, text: String, at: Date,
 });
@@ -106,6 +110,7 @@ export const Rating = mongoose.model('RatingHistory', rating);
 export const Challenge = mongoose.model('Challenge', challenge);
 export const Friendship = mongoose.model('Friendship', friendship);
 export const Report = mongoose.model('Report', report);
+export const ModerationAudit = mongoose.model('ModerationAudit', moderationAudit);
 export const Chat = mongoose.model('Chat', chat);
 export const Analysis = mongoose.model('Analysis', analysis);
 

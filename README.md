@@ -72,7 +72,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 ### 3. Start the API and frontend
 
-From the repository root, seed your development database and start the API. The optional seed creates six players, one admin, and 20 finished rated games in a fresh database. You can also register your own player.
+From the repository root, seed your development database and start the API. The optional seed creates six players, one read-only demo admin, and 20 finished rated games in a fresh database. You can also register your own player.
 
 ```sh
 npm --prefix backend run seed
@@ -95,7 +95,9 @@ These accounts are created by `npm run seed` and share the default demo password
 | --- | --- | --- |
 | Riya · player | `arena_riya@example.test` | `/login` |
 | Kabir · player | `arena_kabir@example.test` | `/login` |
-| Admin | `arena_admin@example.test` | `/admin/login` |
+| Read-only demo admin | `arena_admin@example.test` | `/admin/login` |
+
+Create a separate administrator for report decisions, bans, and rating reversals. [Admin provisioning](backend/README.md#provision-a-moderator)
 
 ### Play your first match
 

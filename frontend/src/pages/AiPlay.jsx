@@ -501,7 +501,7 @@ export default function AiPlay() {
   const gameId = params.get('game')
   const practice = !gameId && params.get('practice') === 'puzzles'
   if (!user) return <EmptyState title="Sign in to play" action={<Link className="btn primary" to="/login">Sign in</Link>} />
-  if (user.role === 'ADMIN') return <EmptyState title="Player account required" hint="Sign in as a player to start an unrated game." />
+  if (user.role !== 'PLAYER') return <EmptyState title="Player account required" hint="Sign in as a player to start an unrated game." />
 
   const playerId = user.id ?? user._id
 

@@ -10,6 +10,7 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
+    "admin:provision": "node --env-file-if-exists=.env scripts/provision-admin.js",
     "test": "node --test",
     "test:integration": "node --env-file-if-exists=.env --test integration/arena.js"
   },
