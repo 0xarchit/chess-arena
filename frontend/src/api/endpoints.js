@@ -51,10 +51,10 @@ export const gamesApi = {
     const result = await get(`/games/${encodeURIComponent(gameId)}/pgn`, { responseType: 'text', auth: false })
     return typeof result === 'string' ? { pgn: result, filename: `${gameId}.pgn` } : result
   },
-  live: async () => {
+  live: async (signal) => {
     const [data, platform] = await Promise.all([
-      get('/games/live', { auth: false }),
-      USE_MOCK ? null : get('/platform', { auth: false }).catch(() => null),
+      get('/games/live', { auth: false, signal }),
+      USE_MOCK ? null : get('/platform', { auth: false, signal }).catch(() => null),
     ])
     return { ...data, items: data.items.map(displayGame), onlineCount: platform?.onlinePlayers ?? data.onlineCount }
   },
