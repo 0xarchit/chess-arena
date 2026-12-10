@@ -116,7 +116,7 @@ function Promotion({ choices, onPick, onCancel }) {
 function Board({
   chess, fen, orientation = 'white', onMove, readOnly = false, lastMove, pendingMove = false,
   theme = 'olive', showCoordinates = true, showHints = true, showLastMove = true,
-  optimistic = false, animate = true, animationKey, enableSounds = false,
+  optimistic = false, animate = true, animationKey, enableSounds = false, hintMove,
   premoveColour, queuedMove, onPremove, onCancelPremove,
 }) {
   const [selection, setSelection] = useState(null)
@@ -258,13 +258,14 @@ function Board({
           const inCheck = piece?.type === 'k' && piece.color === checked
           const target = legal.some(move => move.to === square)
           const premoveSquare = queuedMove?.from === square || queuedMove?.to === square
+          const hintSquare = !prediction && (hintMove?.from === square || hintMove?.to === square)
           const movable = interactive && !choices && piece?.color === inputColour
           const className = [
             styles.square, (row + col) % 2 ? styles.dark : styles.light,
             highlighted && styles.lastMove, premoveSquare && styles.premove,
-            inCheck && styles.check, selected === square && styles.selected,
+            hintSquare && styles.hintMove, inCheck && styles.check, selected === square && styles.selected,
           ].filter(Boolean).join(' ')
-          const label = `${square}${piece ? `, ${piece.color === 'w' ? 'White' : 'Black'} ${pieceName[piece.type]}` : ''}${inCheck ? ', in check' : ''}${target ? ', legal destination' : ''}${premoveSquare ? ', premove' : ''}`
+          const label = `${square}${piece ? `, ${piece.color === 'w' ? 'White' : 'Black'} ${pieceName[piece.type]}` : ''}${inCheck ? ', in check' : ''}${target ? ', legal destination' : ''}${premoveSquare ? ', premove' : ''}${hintSquare ? ', suggested move' : ''}`
           return (
             <button key={square} type="button" className={className} aria-label={label} aria-disabled={!interactive || Boolean(choices)}
               data-chess-square={square} data-draggable={movable}

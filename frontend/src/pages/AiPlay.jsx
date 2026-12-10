@@ -240,10 +240,18 @@ function ActiveAiGame({ id, userId, onNewGame }) {
   const [thinking, setThinking] = useState(false)
   const [working, setWorking] = useState(false)
   const [confirmResign, setConfirmResign] = useState(false)
+  const [hint, setHint] = useState(null)
   const alive = useRef(true)
   const engine = useRef(null)
   const inFlight = useRef(false)
   const playedGame = useRef(false)
+  const hintSearch = useRef(null)
+
+  const cancelHint = useCallback(() => {
+    hintSearch.current?.abort()
+    hintSearch.current = null
+    setHint(null)
+  }, [])
 
   const applySnapshot = useCallback((snapshot) => {
     if (!alive.current) return
@@ -273,6 +281,8 @@ function ActiveAiGame({ id, userId, onNewGame }) {
     void reload()
     return () => {
       alive.current = false
+      hintSearch.current?.abort()
+      hintSearch.current = null
       engine.current.dispose()
       engine.current = null
     }
@@ -280,6 +290,7 @@ function ActiveAiGame({ id, userId, onNewGame }) {
 
   const save = useCallback(async (submit) => {
     if (inFlight.current) return false
+    cancelHint()
     inFlight.current = true
     setWorking(true)
     try {
@@ -292,7 +303,7 @@ function ActiveAiGame({ id, userId, onNewGame }) {
       inFlight.current = false
       if (alive.current) setWorking(false)
     }
-  }, [applySnapshot])
+  }, [applySnapshot, cancelHint])
 
   useEffect(() => {
     if (!game) return
@@ -304,6 +315,31 @@ function ActiveAiGame({ id, userId, onNewGame }) {
   }, [game])
 
   const side = game?.white.id === userId ? 'w' : 'b'
+  const positionKey = game?.status === 'ACTIVE' && game.turn === side ? game.fen : null
+
+  useEffect(() => {
+    cancelHint()
+  }, [cancelHint, positionKey])
+
+  async function requestHint() {
+    if (!positionKey || game.rated || inFlight.current || hintSearch.current || !engine.current) return
+    const controller = new AbortController()
+    hintSearch.current = controller
+    setHint({ position: positionKey, searching: true })
+    try {
+      const { bestmove } = await engine.current.findMove(positionKey, { level: 5, signal: controller.signal })
+      if (hintSearch.current === controller) {
+        setHint(bestmove ? {
+          position: positionKey, from: bestmove.slice(0, 2), to: bestmove.slice(2, 4), promotion: bestmove[4],
+        } : { position: positionKey, error: 'Stockfish found no suggestion for this position.' })
+      }
+    } catch {
+      if (hintSearch.current === controller) setHint({ position: positionKey, error: 'Hint unavailable. Try again.' })
+    } finally {
+      if (hintSearch.current === controller) hintSearch.current = null
+    }
+  }
+
   useEffect(() => {
     if (!game || finished(game) || game.turn === side || problem || loadError || confirmResign) return
     const controller = new AbortController()
@@ -379,6 +415,7 @@ function ActiveAiGame({ id, userId, onNewGame }) {
     : working ? 'Saving move…' : thinking ? 'Stockfish is thinking…'
       : userTurn ? 'Your turn' : 'Stockfish to move'
   const canMove = !ended && userTurn && !working && !problem && !confirmResign
+  const currentHint = hint?.position === positionKey ? hint : null
 
   return (
     <div className="task3-arena">
@@ -388,6 +425,7 @@ function ActiveAiGame({ id, userId, onNewGame }) {
           <ChessBoard fen={game.fen} orientation={side === 'w' ? 'white' : 'black'}
             optimistic enableSounds animationKey={game.id}
             lastMove={lastMove(game.moves.at(-1))} readOnly={!canMove} pendingMove={working}
+            hintMove={currentHint?.from ? currentHint : null}
             onMove={(uci, _san, promotion) => canMove ?
               save(() => aiApi.move(id, { uci, promotion, moveNo: game.moveNo + 1 })) : false} />
         </div>
@@ -400,6 +438,10 @@ function ActiveAiGame({ id, userId, onNewGame }) {
             : `Level ${game.aiLevel} · ${game.timeControl.label} · You play ${labelColour(side).toLowerCase()}`}
         </p>
         {thinking && <div className="task3-engine-progress" aria-label="Calculating on this device" />}
+        {currentHint && <p className="task3-muted" role="status">
+          {currentHint.searching ? 'Finding a hint…' : currentHint.error ||
+            `Suggested move: ${currentHint.from}–${currentHint.to}${currentHint.promotion ? `=${currentHint.promotion.toUpperCase()}` : ''}`}
+        </p>}
         {problem && (
           <div className="task3-notice" role="alert">
             <p>{problem.message}</p>
@@ -438,7 +480,14 @@ function ActiveAiGame({ id, userId, onNewGame }) {
               }}>Confirm resignation</button>
               <button type="button" className="btn" disabled={working} onClick={() => setConfirmResign(false)}>Keep playing</button>
             </>
-          ) : <button type="button" className="btn ghost" disabled={working} onClick={() => setConfirmResign(true)}>Resign</button>}
+          ) : <>
+            {canMove && !game.rated && <button type="button" className="btn" disabled={currentHint?.searching}
+              onClick={() => void requestHint()}>Hint</button>}
+            <button type="button" className="btn ghost" disabled={working} onClick={() => {
+              cancelHint()
+              setConfirmResign(true)
+            }}>Resign</button>
+          </>}
         </div>
       </section>
       {ended && <BattleResult game={game} playerSide={side} onNewGame={onNewGame} />}
