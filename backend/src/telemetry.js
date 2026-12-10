@@ -7,7 +7,7 @@ import {
 } from '@opentelemetry/otlp-transformer';
 
 const bounds = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 3000, 10000, 30000, 60000];
-const timings = ['move_ack', 'match_wait', 'timeout_delay', 'event_loop_delay'];
+const timings = ['move_ack', 'match_wait', 'timeout_delay', 'event_loop_delay', 'review_wait'];
 const gauges = ['match_queue_size', 'review_queue_size'];
 const counters = ['cache_hits', 'cache_misses', 'cache_unavailable'];
 const timestamp = () => {
