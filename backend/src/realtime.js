@@ -22,7 +22,7 @@ const profanity = /\b(?:fuck(?:ing|er)?|shit|bitch(?:es)?|asshole(?:s)?)\b/gi;
 const html = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const cleanChat = text => text.replace(profanity, word => '*'.repeat(word.length)).replace(/[&<>"']/g, char => html[char]);
 
-export function createRealtime(server, config, accepting = () => true) {
+export function createRealtime(server, config, accepting = () => true, observe = () => {}) {
   const pending = new Set();
   const track = task => {
     pending.add(task);
@@ -81,7 +81,7 @@ export function createRealtime(server, config, accepting = () => true) {
   }
 
   function bind(auth, games) {
-    const queue = createQueue(games, (id, event, data) => io.to(id).emit(event, data));
+    const queue = createQueue(games, (id, event, data) => io.to(id).emit(event, data), observe);
     io.use(async (socket, next) => {
       const token = socket.handshake.auth?.token ?? socket.handshake.auth?.accessToken;
       if (token === undefined) return next();
@@ -104,6 +104,7 @@ export function createRealtime(server, config, accepting = () => true) {
 
       function handle(event, schema, fn, { role = 'PLAYER', max = 10 } = {}) {
         socket.on(event, (body, ack) => track((async () => {
+          const started = performance.now();
           const respond = typeof ack === 'function' ? ack : () => {};
           try {
             if (!accepting()) throw new ArenaError(503, 'NOT_READY', 'The arena is restarting.');
@@ -124,6 +125,8 @@ export function createRealtime(server, config, accepting = () => true) {
             socket.emit('game:error', { ...payload, event, gameId: body?.gameId });
             respond({ success: false, error: payload });
             if (identity && ['ACCOUNT_BANNED', 'UNAUTHENTICATED'].includes(payload.code)) socket.disconnect(true);
+          } finally {
+            if (event === 'game:move') observe('move_ack', performance.now() - started);
           }
         })()));
       }

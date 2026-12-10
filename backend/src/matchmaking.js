@@ -6,7 +6,7 @@ import { conflict } from './games.js';
 
 export const ratingBand = waitedMs => 100 + 50 * Math.floor(Math.max(0, waitedMs) / 10000);
 
-export function createQueue(games, notify) {
+export function createQueue(games, notify, observe = () => {}) {
   const waiting = new Map();
   let pending = Promise.resolve();
   function run(job) {
@@ -59,6 +59,8 @@ export function createQueue(games, notify) {
       });
       waiting.delete(first.userId);
       waiting.delete(second.userId);
+      observe('match_wait', now - first.since);
+      observe('match_wait', now - second.since);
       const firstWhite = game.white === first.userId;
       for (const id of first.sockets) notify(id, 'match:found', {
         gameId: game.id, colour: firstWhite ? 'w' : 'b', opponent: { username: second.username, rating: second.rating },
@@ -68,6 +70,7 @@ export function createQueue(games, notify) {
       });
     }
     if (joiningSocket || pool.length !== waiting.size) reportWaiting(joiningSocket);
+    observe('match_queue_size', waiting.size);
   }
   return {
     join: (entry, socketId) => run(async () => {

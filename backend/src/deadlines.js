@@ -1,4 +1,4 @@
-export function createDeadlineScheduler({ load, expire, observe = () => {} }) {
+export function createDeadlineScheduler({ load, expire, observe = () => {}, failure = () => {} }) {
   const deadlines = new Map();
   let timer;
   let pending;
@@ -12,6 +12,7 @@ export function createDeadlineScheduler({ load, expire, observe = () => {} }) {
     for (const at of deadlines.values()) nearest = Math.min(nearest, at);
     const delay = retryDelay ?? Math.max(0, nearest - Date.now());
     timer = setTimeout(() => void run().catch(error => {
+      failure('deadline');
       console.error('Deadline processing failed:', error.name);
       arm(1000);
     }), Math.min(delay, 2 ** 31 - 1));

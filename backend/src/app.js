@@ -13,6 +13,7 @@ import { createAnalysisService } from './analysis.js';
 import { createChallenges } from './matchmaking.js';
 import { createRealtime } from './realtime.js';
 import { createDeadlineScheduler } from './deadlines.js';
+import { createTelemetry } from './telemetry.js';
 import { arenaRoutes } from './routes.js';
 import { ArenaError, errorHandler, notFound, ok } from './http.js';
 
@@ -23,6 +24,7 @@ const reservedPaths = /^\/(?:api|socket\.io|health|livez|readyz|assets|stockfish
 export function createArena(config) {
   const app = express();
   const server = createServer(app);
+  const telemetry = createTelemetry(config);
   let ready = false;
   let closing;
   app.disable('x-powered-by');
@@ -58,12 +60,14 @@ export function createArena(config) {
   app.use('/api/v1', (_req, _res, next) => next(ready ? undefined :
     new ArenaError(503, 'NOT_READY', 'The arena is not ready.')));
 
-  const realtime = createRealtime(server, config, () => ready);
+  const realtime = createRealtime(server, config, () => ready, telemetry.observe);
   const auth = createAuth(config, realtime.disconnectSession);
   const games = createGameService(config, realtime.publish, game => deadlines.track(game));
-  const deadlines = createDeadlineScheduler({ load: games.loadDeadlines, expire: games.expire });
+  const deadlines = createDeadlineScheduler({
+    load: games.loadDeadlines, expire: games.expire, observe: telemetry.observe, failure: telemetry.failure,
+  });
   const queue = realtime.bind(auth, games);
-  const analysis = createAnalysisService(config);
+  const analysis = createAnalysisService(config, telemetry);
   const challenges = createChallenges(games, realtime.notifyUser);
   app.use('/api/v1', arenaRoutes({ auth, games, analysis, challenges, realtime, config }));
   if (serveFrontend) {
@@ -78,7 +82,10 @@ export function createArena(config) {
   let matching;
   const timer = setInterval(() => {
     if (!ready || matching || !queue.size()) return;
-    matching = queue.tick().catch(console.error).finally(() => { matching = undefined; });
+    matching = queue.tick().catch(error => {
+      telemetry.failure('matchmaking');
+      console.error('Matchmaking tick failed:', error.name);
+    }).finally(() => { matching = undefined; });
   }, 1000);
   timer.unref();
 
@@ -94,6 +101,7 @@ export function createArena(config) {
     closing = (async () => {
       await realtime.io.close();
       await Promise.all([matching, deadlines.close(), realtime.drain(), analysis.drain()]);
+      await telemetry.close();
     })();
     return closing;
   }

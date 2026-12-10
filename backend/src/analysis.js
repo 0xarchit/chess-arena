@@ -128,7 +128,7 @@ async function flagExceptionalAccuracy(game) {
   }
 }
 
-export function createAnalysisService(config) {
+export function createAnalysisService(config, telemetry) {
   const jobs = new Map();
   let active = Promise.resolve();
 
@@ -155,6 +155,7 @@ export function createAnalysisService(config) {
       }
       job = { gameId: game.id, status: 'QUEUED', progress: 0 };
       jobs.set(game.id, job);
+      telemetry?.observe('review_queue_size', [...jobs.values()].filter(entry => entry.status !== 'FAILED').length);
       active = active.then(async () => {
         job.status = 'RUNNING';
         try {
@@ -163,10 +164,12 @@ export function createAnalysisService(config) {
           jobs.delete(game.id);
           try { await flagExceptionalAccuracy(game); } catch (error) { console.error(error); }
         } catch (error) {
+          telemetry?.failure('analysis');
           console.error(error);
           job.status = 'FAILED';
           job.retryUntil = Date.now() + 3600000;
         }
+        telemetry?.observe('review_queue_size', [...jobs.values()].filter(entry => entry.status !== 'FAILED').length);
       });
     }
     const { gameId, status, progress } = job;
