@@ -21,7 +21,7 @@ function moveUci({ uci, promotion }) {
   return uci.length === 4 && promotion ? uci + promotion : uci;
 }
 
-export function createGameService(config, publish) {
+export function createGameService(config, publish, trackDeadline = () => {}) {
   const locks = new Map();
 
   function serial(gameId, task) {
@@ -53,6 +53,7 @@ export function createGameService(config, publish) {
       clocks: { wMs: baseMs, bMs: baseMs, lastMoveAt: ai ? new Date(now) : null },
       deadlineAt: new Date(now + (ai ? baseMs : config.ABORT_WINDOW_MS)),
     }], { session });
+    if (!session) trackDeadline(game);
     return game;
   }
 
@@ -77,6 +78,8 @@ export function createGameService(config, publish) {
         const game = await load(gameId, session);
         return update(game, session, Date.now());
       });
+      trackDeadline(result.game);
+      if (result.rematch) trackDeadline(result.rematch);
       if (result.changed) await publish(result);
       if (result.error) throw result.error;
       if (afterCommit) await afterCommit(result.game);
@@ -288,16 +291,17 @@ export function createGameService(config, publish) {
     });
   }
 
-  async function expireDue() {
-    const due = await Game.find({ status: { $in: open }, deadlineAt: { $lte: new Date() } })
-      .sort({ deadlineAt: 1 }).limit(100).select('_id').lean();
-    const results = await Promise.allSettled(due.map(({ _id }) => change(String(_id), async (game, session, now) =>
-      (await expireIfDue(game, session, now)) ?? { game },
-    )));
-    for (const result of results) if (result.status === 'rejected') console.error(result.reason);
+  function loadDeadlines() {
+    return Game.find({ status: { $in: open }, deadlineAt: { $type: 'date' } })
+      .select('status deadlineAt').lean();
   }
 
-  return { create, load, withCurrentGame, join, disconnect, move, action, takeback, requestRematch, voidGame, expireDue, requireMember };
+  function expire(gameId) {
+    return change(gameId, async (game, session, now) => (await expireIfDue(game, session, now)) ?? { game });
+  }
+
+  return { create, load, withCurrentGame, join, disconnect, move, action, takeback, requestRematch,
+    voidGame, expire, loadDeadlines, trackDeadline, requireMember };
 }
 
 export async function playerViews(games) {

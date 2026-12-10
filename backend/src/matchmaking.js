@@ -107,6 +107,7 @@ export function createQueue(games, notify) {
       return { queued: false, left: true };
     }),
     tick: () => run(match),
+    size: () => waiting.size,
   };
 }
 
@@ -196,7 +197,10 @@ export function createChallenges(games, notify) {
       await challenge.save({ session });
       return { game, inviter: challenge.from, created: true };
     });
-    if (created) notify(inviter, 'challenge:accepted', { gameId: game.id, colour: game.white === inviter ? 'w' : 'b' });
+    if (created) {
+      games.trackDeadline(game);
+      notify(inviter, 'challenge:accepted', { gameId: game.id, colour: game.white === inviter ? 'w' : 'b' });
+    }
     return { gameId: game.id, colour: game.white === recipient ? 'w' : 'b' };
   }
 

@@ -47,6 +47,15 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   });
   await new Promise(resolve => arena.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${arena.server.address().port}/api/v1`;
+  const health = path => fetch(new URL(path, base));
+  assert.equal((await health('/livez')).status, 200);
+  assert.equal((await health('/readyz')).status, 503);
+  const interrupted = await arena.games.create({ first: String(new mongoose.Types.ObjectId()), second: 'AI',
+    label: '1+0', mode: 'AI', colour: 'w', aiLevel: 1 });
+  await Game.updateOne({ _id: interrupted.id }, { deadlineAt: new Date(Date.now() - 1000) });
+  await arena.start();
+  assert.equal((await health('/readyz')).status, 200);
+  assert.equal((await Game.findById(interrupted.id)).endReason, 'TIMEOUT');
   async function request(path, { method = 'GET', body, token } = {}) {
     const response = await fetch(base + path, {
       method,
@@ -295,6 +304,7 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   await Game.updateOne({ _id: challengeId }, {
     $set: { 'clocks.bMs': 1, 'clocks.lastMoveAt': new Date(Date.now() - 2000), deadlineAt: new Date(Date.now() - 1000) },
   });
+  arena.games.trackDeadline(await Game.findById(challengeId));
   assert.equal((await timeout).reason, 'TIMEOUT');
 
   assert.ok((await emit(a, 'game:rematch', { gameId: challengeId })).success);
@@ -393,6 +403,7 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   await Game.updateOne({ _id: timedAiId }, {
     $set: { 'clocks.wMs': 1, 'clocks.lastMoveAt': new Date(Date.now() - 2000), deadlineAt: new Date(Date.now() - 1000) },
   });
+  arena.games.trackDeadline(await Game.findById(timedAiId));
   assert.equal((await aiOver).reason, 'TIMEOUT');
 
   const disconnected = event(b, 'disconnect');

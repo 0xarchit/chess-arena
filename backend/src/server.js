@@ -4,11 +4,14 @@ import { readConfig } from './config.js';
 import { connectDb } from './db.js';
 import { migrateDemoAdmin } from './demo-admin.js';
 
+let arena;
 try {
   const config = readConfig();
   await connectDb(config.MONGO_URI);
   await migrateDemoAdmin();
-  const { server, close } = createArena(config);
+  arena = createArena(config);
+  const { server, close } = arena;
+  await arena.start();
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(config.PORT, resolve);
@@ -16,13 +19,26 @@ try {
   console.log(`Chess Arena API listening on port ${config.PORT}`);
 
   async function shutdown() {
-    await close();
-    await mongoose.disconnect();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const limit = setTimeout(() => process.exit(1), 8000);
+    limit.unref();
+    try {
+      await close();
+      await mongoose.disconnect();
+    } catch (error) {
+      console.error('Arena shutdown failed:', error.name);
+      process.exitCode = 1;
+    } finally {
+      clearTimeout(limit);
+    }
   }
+  let shuttingDown = false;
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
 } catch (error) {
   console.error(error);
+  await arena?.close().catch(() => {});
   await mongoose.disconnect();
   process.exitCode = 1;
 }

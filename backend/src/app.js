@@ -12,16 +12,19 @@ import { createGameService } from './games.js';
 import { createAnalysisService } from './analysis.js';
 import { createChallenges } from './matchmaking.js';
 import { createRealtime } from './realtime.js';
+import { createDeadlineScheduler } from './deadlines.js';
 import { arenaRoutes } from './routes.js';
 import { ArenaError, errorHandler, notFound, ok } from './http.js';
 
 const frontendDir = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
 const frontendIndex = fileURLToPath(new URL('../../frontend/dist/index.html', import.meta.url));
-const reservedPaths = /^\/(?:api|socket\.io|health|assets|stockfish)(?:\/|$)/i;
+const reservedPaths = /^\/(?:api|socket\.io|health|livez|readyz|assets|stockfish)(?:\/|$)/i;
 
 export function createArena(config) {
   const app = express();
   const server = createServer(app);
+  let ready = false;
+  let closing;
   app.disable('x-powered-by');
   if (config.TRUST_PROXY) app.set('trust proxy', config.TRUST_PROXY);
   app.use(helmet({
@@ -45,10 +48,20 @@ export function createArena(config) {
     if (database !== 'connected') throw new ArenaError(503, 'DATABASE_UNAVAILABLE', 'The database is unavailable.');
     ok(res, { status: 'ok', database });
   });
+  app.get('/livez', (_req, res) => ok(res, { status: 'ok' }));
+  app.get('/readyz', (_req, res) => {
+    if (!ready || mongoose.connection.readyState !== 1) {
+      throw new ArenaError(503, 'NOT_READY', 'The arena is not ready.');
+    }
+    ok(res, { status: 'ready' });
+  });
+  app.use('/api/v1', (_req, _res, next) => next(ready ? undefined :
+    new ArenaError(503, 'NOT_READY', 'The arena is not ready.')));
 
-  const realtime = createRealtime(server, config);
+  const realtime = createRealtime(server, config, () => ready);
   const auth = createAuth(config, realtime.disconnectSession);
-  const games = createGameService(config, realtime.publish);
+  const games = createGameService(config, realtime.publish, game => deadlines.track(game));
+  const deadlines = createDeadlineScheduler({ load: games.loadDeadlines, expire: games.expire });
   const queue = realtime.bind(auth, games);
   const analysis = createAnalysisService(config);
   const challenges = createChallenges(games, realtime.notifyUser);
@@ -62,26 +75,27 @@ export function createArena(config) {
   app.use((req, res, next) => next(notFound()));
   app.use(errorHandler);
 
-  const ticks = new Set();
-  let closed = false;
-  function interval(run, ms) {
-    let pending;
-    const timer = setInterval(() => {
-      if (pending) return;
-      pending = run().catch(console.error).finally(() => { ticks.delete(pending); pending = undefined; });
-      ticks.add(pending);
-    }, ms);
-    timer.unref();
-    return timer;
-  }
-  const timers = [interval(games.expireDue, 250), interval(queue.tick, 1000)];
+  let matching;
+  const timer = setInterval(() => {
+    if (!ready || matching || !queue.size()) return;
+    matching = queue.tick().catch(console.error).finally(() => { matching = undefined; });
+  }, 1000);
+  timer.unref();
 
-  async function close() {
-    if (closed) return;
-    closed = true;
-    for (const timer of timers) clearInterval(timer);
-    await realtime.io.close();
-    await Promise.all([...ticks, analysis.drain()]);
+  async function start() {
+    await deadlines.initialise();
+    ready = !closing;
   }
-  return { server, app, close };
+
+  function close() {
+    if (closing) return closing;
+    ready = false;
+    clearInterval(timer);
+    closing = (async () => {
+      await realtime.io.close();
+      await Promise.all([matching, deadlines.close(), realtime.drain(), analysis.drain()]);
+    })();
+    return closing;
+  }
+  return { server, app, start, close, games };
 }
