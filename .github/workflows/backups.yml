@@ -39,6 +39,7 @@ jobs:
       - run: npm ci --ignore-scripts --omit=dev --prefix backend
       - run: sudo apt-get install -y age
       - name: Grant the runner temporary Atlas access
+        if: vars.ATLAS_TEMPORARY_IP_ACCESS == 'true'
         run: node backend/scripts/allow-backup-runner.js
         env:
           ATLAS_PROJECT_ID: ${{ vars.ATLAS_PROJECT_ID }}
