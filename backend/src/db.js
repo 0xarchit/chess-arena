@@ -103,6 +103,20 @@ const analysis = new Schema({
   classifications: [{ _id: false, ply: Number, label: String, loss: Number, accuracy: Number }],
   accuracy: { w: Number, b: Number },
 }, timestamps);
+const reviewJob = new Schema({
+  _id: String,
+  gameId: { type: String, required: true },
+  engine: { type: String, required: true },
+  depth: { type: Number, required: true },
+  status: { type: String, enum: ['QUEUED', 'RUNNING', 'FAILED'], required: true },
+  progress: { type: Number, default: 0 },
+  attempts: { type: Number, default: 0 },
+  dueAt: { type: Date, required: true },
+  lease: String,
+  expiresAt: { type: Date, expires: 0 },
+}, timestamps);
+reviewJob.index({ status: 1, dueAt: 1 });
+reviewJob.index({ gameId: 1, status: 1 });
 
 export const User = mongoose.model('User', user);
 export const Login = mongoose.model('Login', login);
@@ -114,6 +128,7 @@ export const Report = mongoose.model('Report', report);
 export const ModerationAudit = mongoose.model('ModerationAudit', moderationAudit);
 export const Chat = mongoose.model('Chat', chat);
 export const Analysis = mongoose.model('Analysis', analysis);
+export const ReviewJob = mongoose.model('ReviewJob', reviewJob);
 
 export async function connectDb(uri) {
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });

@@ -12,8 +12,8 @@ export const aiApi = {
 
 export const reviewApi = {
   snapshot: aiApi.snapshot,
-  analysis: (id) => get(`${game(id)}/analysis`),
-  startAnalysis: (id) => post(`${game(id)}/analysis`),
+  analysis: (id, signal) => get(`${game(id)}/analysis`, { signal }),
+  startAnalysis: (id, signal) => post(`${game(id)}/analysis`, undefined, { signal }),
   explain: (gameId, ply) => post('/coach/explain', { gameId, ply }),
   summary: (id, opts) => get(`${game(id)}/summary`, opts),
 }

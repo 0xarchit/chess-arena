@@ -203,7 +203,7 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
   routes.post('/games/:id/analysis', auth.required, analysisLimit, async (req, res) => {
     if (req.auth.user.role === 'DEMO_ADMIN') throw forbidden();
     const result = await analysis.request(await games.load(objectId.parse(req.params.id)), true);
-    ok(res, result, result.status === 'READY' ? 200 : 202);
+    ok(res, result, ['QUEUED', 'RUNNING'].includes(result.status) ? 202 : 200);
   });
   routes.post('/coach/explain', auth.required, analysisLimit, async (req, res) => {
     if (req.auth.user.role === 'DEMO_ADMIN') throw forbidden();

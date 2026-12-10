@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { reviewApi } from '../api/task3.js'
 import { useSession } from '../auth/SessionContext.jsx'
+import { pollWhileVisible } from '../hooks/visiblePolling.js'
 import ChessBoard from '../components/ChessBoard.jsx'
 import ReviewStudy, { mateChange, moveNumber, useVariation, VariationPanel } from '../components/task3/ReviewStudy.jsx'
 import { StudyHeader, StudyIcon } from '../components/task3/StudyIdentity.jsx'
@@ -30,38 +31,33 @@ function useReviewAnalysis(id, enabled, revision) {
 
   useEffect(() => {
     if (!enabled) return
-    let disposed = false
-    let timer
+    let initial = true
     setReview(null)
     setError('')
 
-    async function read(initial) {
+    async function read(signal) {
       try {
         let result
         if (initial && revision > 0) {
-          result = await reviewApi.startAnalysis(id)
+          result = await reviewApi.startAnalysis(id, signal)
         } else {
           try {
-            result = await reviewApi.analysis(id)
+            result = await reviewApi.analysis(id, signal)
           } catch (error) {
-            if (!initial || error.status !== 404 || disposed) throw error
-            result = await reviewApi.startAnalysis(id)
+            if (!initial || error.status !== 404 || signal.aborted) throw error
+            result = await reviewApi.startAnalysis(id, signal)
           }
         }
-        if (disposed) return
+        if (signal.aborted) return
+        initial = false
         setReview(result)
-        if (['QUEUED', 'RUNNING'].includes(result.status)) {
-          timer = window.setTimeout(() => void read(false), 1250)
-        }
+        return ['QUEUED', 'RUNNING'].includes(result.status)
       } catch (error) {
-        if (!disposed) setError(error.message)
+        if (!signal.aborted) setError(error.message)
+        return false
       }
     }
-    void read(true)
-    return () => {
-      disposed = true
-      window.clearTimeout(timer)
-    }
+    return pollWhileVisible(read, 1250)
   }, [enabled, id, revision])
 
   return { review, error }

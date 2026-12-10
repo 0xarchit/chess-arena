@@ -6,6 +6,7 @@ import { Chess } from 'chess.js';
 import { Analysis, Game, User } from './db.js';
 import { ArenaError } from './http.js';
 import { sideOf } from './chess.js';
+import { createReviewQueue } from './review-queue.js';
 
 const require = createRequire(import.meta.url);
 const stockfish = join(dirname(require.resolve('stockfish/package.json')), 'bin', 'stockfish-19-lite-single.js');
@@ -35,11 +36,16 @@ export function scoreReview(evals, initialFen) {
   return { classifications: moves, accuracy: { w: average(bySide.w), b: average(bySide.b) } };
 }
 
-function createEngine() {
+function createEngine(signal) {
   const child = spawn(process.execPath, [stockfish], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   const lines = createInterface({ input: child.stdout });
   let current;
   let fatal;
+  function abort() {
+    fail(signal.reason);
+    child.kill();
+  }
+  signal?.addEventListener('abort', abort, { once: true });
   function fail(error) {
     fatal = error;
     current?.reject(error);
@@ -83,20 +89,23 @@ function createEngine() {
       });
     },
     close() {
+      signal?.removeEventListener('abort', abort);
       child.kill();
       lines.close();
     },
   };
 }
 
-export async function analyzeGame(game, depth, onProgress = () => {}) {
-  const engine = createEngine();
+export async function analyzeGame(game, depth, onProgress = () => {}, signal) {
+  signal?.throwIfAborted();
   const board = new Chess(game.initialFen);
+  const engine = createEngine(signal);
   const moves = [];
   const evals = [];
   try {
     await engine.init();
     for (let ply = 0; ply <= game.moves.length; ply++) {
+      signal?.throwIfAborted();
       if (ply) {
         const move = game.moves[ply - 1];
         board.move(move.san, { strict: true });
@@ -105,7 +114,7 @@ export async function analyzeGame(game, depth, onProgress = () => {}) {
       const evaluation = await engine.evaluate(board, ply, depth, game.initialFen, moves);
       if (!evaluation) throw new Error('Stockfish did not return an evaluation.');
       evals.push(evaluation);
-      onProgress(Math.round(100 * (ply + 1) / (game.moves.length + 1)));
+      await onProgress(Math.round(100 * (ply + 1) / (game.moves.length + 1)));
     }
     return { evals, depth, ...scoreReview(evals, game.initialFen) };
   } finally {
@@ -129,54 +138,8 @@ async function flagExceptionalAccuracy(game) {
 }
 
 export function createAnalysisService(config, telemetry) {
-  const jobs = new Map();
-  let active = Promise.resolve();
-
-  async function request(game, enqueue) {
-    if (!playable(game)) throw new ArenaError(409, 'GAME_NOT_FINISHED', 'Review becomes available after the game.');
-    const cached = await Analysis.findOne({ gameId: game.id }).select('-_id -__v -updatedAt').lean();
-    if (cached) return { status: 'READY', ...cached };
-    let job = jobs.get(game.id);
-    if (!enqueue) {
-      if (!job) throw new ArenaError(404, 'ANALYSIS_NOT_FOUND', 'No analysis has been requested.');
-      const { gameId, status, progress } = job;
-      return { gameId, status, progress };
-    }
-    if (!job || job.status === 'FAILED') {
-      for (const [id, entry] of jobs) {
-        if (entry.status === 'FAILED' && (entry.retryUntil < Date.now() || id === game.id)) jobs.delete(id);
-      }
-      if ([...jobs.values()].filter(entry => entry.status !== 'FAILED').length >= 10) {
-        throw new ArenaError(429, 'ANALYSIS_QUEUE_FULL', 'The review queue is full. Try again shortly.');
-      }
-      if (jobs.size >= 100) {
-        const oldestFailure = [...jobs].find(([, entry]) => entry.status === 'FAILED');
-        if (oldestFailure) jobs.delete(oldestFailure[0]);
-      }
-      job = { gameId: game.id, status: 'QUEUED', progress: 0 };
-      jobs.set(game.id, job);
-      telemetry?.observe('review_queue_size', [...jobs.values()].filter(entry => entry.status !== 'FAILED').length);
-      active = active.then(async () => {
-        job.status = 'RUNNING';
-        try {
-          const analysis = await analyzeGame(game, config.ANALYSIS_DEPTH, progress => { job.progress = progress; });
-          await Analysis.updateOne({ gameId: game.id }, { $setOnInsert: { gameId: game.id, ...analysis } }, { upsert: true });
-          jobs.delete(game.id);
-          try { await flagExceptionalAccuracy(game); } catch (error) { console.error(error); }
-        } catch (error) {
-          telemetry?.failure('analysis');
-          console.error(error);
-          job.status = 'FAILED';
-          job.retryUntil = Date.now() + 3600000;
-        }
-        telemetry?.observe('review_queue_size', [...jobs.values()].filter(entry => entry.status !== 'FAILED').length);
-      });
-    }
-    const { gameId, status, progress } = job;
-    return { gameId, status, progress };
-  }
-
-  return { request, drain: () => active };
+  const engine = `stockfish-19-lite-single:${config.ANALYSIS_DEPTH}`;
+  return createReviewQueue({ engine, depth: config.ANALYSIS_DEPTH, analyzeGame, playable, flagExceptionalAccuracy, telemetry });
 }
 
 const pieceNames = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };

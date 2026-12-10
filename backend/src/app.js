@@ -103,6 +103,7 @@ export function createArena(config) {
   async function start() {
     await deadlines.initialise();
     ready = !closing;
+    if (ready) analysis.start();
   }
 
   function close() {
