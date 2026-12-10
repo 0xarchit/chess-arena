@@ -247,6 +247,15 @@
   background: #25201a;
 }
 .arena-auth-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 73% 50%; }
+.task3-rival-portrait {
+  display: block;
+  width: clamp(2rem, 4.8vw, 3.5rem);
+  flex: 0 0 auto;
+  aspect-ratio: 1;
+  border-radius: 0.25rem;
+  background: var(--portrait-tone) url('../assets/ai-rivals.jpg') var(--portrait-x) var(--portrait-y) / 400% 200%;
+}
+.task3-rival-portrait.prominent { width: 100%; border-radius: 0; }
 .arena-auth-art .task3-rival-portrait { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; }
 .arena-auth-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg,#1d181475,transparent 26%,transparent 54%,#17140eff 100%); }
 .arena-auth-imprint { position: absolute; inset: 1.65rem; z-index: 1; display: flex; flex-direction: column; justify-content: space-between; }

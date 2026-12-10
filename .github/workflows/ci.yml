@@ -58,6 +58,34 @@ jobs:
       - name: Build release image
         run: docker build --tag "$APP_IMAGE:$GITHUB_SHA" .
 
+      - name: Verify the Stockfish runtime files
+        run: |
+          docker run --rm -i --entrypoint node "$APP_IMAGE:$GITHUB_SHA" --input-type=module - <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readdir, realpath } from 'node:fs/promises';
+          import { createRequire } from 'node:module';
+          import { dirname, join } from 'node:path';
+          import { Chess } from 'chess.js';
+          import { analyzeGame } from './src/analysis.js';
+          const require = createRequire(import.meta.url);
+          const manifest = require.resolve('stockfish/package.json');
+          const { buildVersion, version } = require(manifest);
+          assert.deepEqual((await readdir(dirname(manifest))).sort(), ['Copying.txt', 'bin', 'package.json']);
+          const engineDir = join(dirname(manifest), 'bin');
+          const engine = `stockfish-${buildVersion}-lite-single`;
+          assert.deepEqual((await readdir(engineDir)).sort(), [`${engine}.js`, `${engine}.wasm`]);
+          const publicDir = '/app/frontend/dist/stockfish';
+          assert.deepEqual((await readdir(publicDir)).sort(), [version, 'Copying.txt', 'SOURCE.txt']);
+          assert.deepEqual((await readdir(join(publicDir, version))).sort(), ['stockfish.js', 'stockfish.wasm']);
+          for (const extension of ['js', 'wasm']) {
+            assert.equal(await realpath(join(publicDir, version, `stockfish.${extension}`)),
+              join(engineDir, `${engine}.${extension}`));
+          }
+          const review = await analyzeGame({ initialFen: new Chess().fen(), moves: [] }, 2);
+          assert.equal(review.evals.length, 1);
+          assert.match(review.evals[0].bestUci, /^[a-h][1-8][a-h][1-8]$/);
+          NODE
+
       - name: Smoke-test the release image
         run: |
           docker run -d --name arena-app --network host \
@@ -73,12 +101,18 @@ jobs:
           grep -q '/assets/.*\.js' /tmp/arena-index.html
           curl --fail --silent -H 'Accept: text/html' "$base/game/example" -o /tmp/arena-route.html
           cmp /tmp/arena-index.html /tmp/arena-route.html
-          curl --fail --silent "$base/stockfish/stockfish.js" -o /dev/null
-          curl --fail --silent "$base/stockfish/stockfish.wasm" -o /tmp/stockfish.wasm
+          stockfish_version=$(node --print "require('./frontend/node_modules/stockfish/package.json').version")
+          curl --fail --silent -H "Referer: $base/" "$base/stockfish/$stockfish_version/stockfish.js" -o /dev/null
+          curl --fail --silent -H 'Sec-Fetch-Site: same-origin' "$base/stockfish/$stockfish_version/stockfish.wasm" -o /tmp/stockfish.wasm
           node -e 'if (!WebAssembly.validate(require("fs").readFileSync("/tmp/stockfish.wasm"))) process.exit(1)'
           for path in /api/v1/missing /assets/missing.js /stockfish/missing.wasm; do
-            test "$(curl --silent -o /dev/null -w '%{http_code}' -H 'Accept: text/html' "$base$path")" = 404
+            test "$(curl --silent -o /dev/null -w '%{http_code}' -H 'Accept: text/html' -H 'Sec-Fetch-Site: same-origin' "$base$path")" = 404
           done
+          for path in /favicon.svg /arena/arena-knight.jpg "/stockfish/$stockfish_version/stockfish.wasm" "/%61rena/arena-knight.jpg"; do
+            test "$(curl --silent -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: cross-site' -H 'Referer: https://outside.example/' "$base$path")" = 403
+          done
+          test "$(curl --silent -o /dev/null -w '%{http_code}' "$base/arena/arena-knight.jpg")" = 403
+          curl --fail --silent "$base/stockfish/Copying.txt" -o /dev/null
           curl --fail --silent "$base/socket.io/?EIO=4&transport=polling" | grep -q '"sid":'
 
       - name: Publish verified image

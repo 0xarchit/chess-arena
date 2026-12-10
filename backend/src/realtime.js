@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ArenaError, errorPayload, moveInput, objectId, timeControl } from './http.js';
 import { Chat } from './db.js';
 import { forbidden } from './auth.js';
-import { chatHistory, claimDelayMs, gameView, playerViews, snapshot } from './games.js';
+import { chatHistory, claimDelayMs, gameView, participantView, playerViews, snapshot } from './games.js';
 import { controls, opposite, playerAt, sideOf } from './chess.js';
 import { createQueue } from './matchmaking.js';
 
@@ -43,17 +43,24 @@ export function createRealtime(server, config, accepting = () => true, observe =
   async function publish({ game, moved, ended, started, offered, declined, voided, rematchRequested, rematch, takeback }) {
     const output = io.to(room(game.id));
     if (started || takeback?.type === 'accept') {
-      const players = await playerViews([game]);
       const peers = await io.in(participantRoom(game.id)).fetchSockets();
-      for (const side of ['w', 'b']) {
-        const userId = playerAt(game, side);
-        const tabs = peers.filter(peer => peer.rooms.has(userRoom(userId)));
+      const sides = ['w', 'b'];
+      const tabsBySide = Object.fromEntries(sides.map(side => {
+        const player = userRoom(playerAt(game, side));
+        return [side, peers.filter(peer => peer.rooms.has(player))];
+      }));
+      const needsChat = sides.some(side => tabsBySide[side].length && !game.chatMutedBy?.[side]);
+      const [players, chat] = await Promise.all([playerViews([game]), needsChat ? chatHistory(game.id) : []]);
+      const now = Date.now();
+      for (const side of sides) {
+        const tabs = tabsBySide[side];
         if (!tabs.length) continue;
-        const state = await snapshot(game, userId);
-        state.opponentConnected = peers.some(peer => peer.rooms.has(userRoom(playerAt(game, opposite(side)))));
+        const userId = playerAt(game, side);
+        const state = participantView(game, players, userId, chat, now);
+        state.opponentConnected = tabsBySide[opposite(side)].length > 0;
         for (const tab of tabs) tab.emit('game:state', state);
       }
-      io.to(watchingRoom(game.id)).emit('game:state', { ...gameView(game, players), viewers: viewers(game.id) });
+      io.to(watchingRoom(game.id)).emit('game:state', { ...gameView(game, players, undefined, now), viewers: viewers(game.id) });
     }
     if (moved) {
       const move = game.moves.at(-1);

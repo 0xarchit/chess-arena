@@ -9,7 +9,9 @@ import { sideOf } from './chess.js';
 import { createReviewQueue } from './review-queue.js';
 
 const require = createRequire(import.meta.url);
-const stockfish = join(dirname(require.resolve('stockfish/package.json')), 'bin', 'stockfish-19-lite-single.js');
+const stockfishManifest = require.resolve('stockfish/package.json');
+const { buildVersion, version } = require(stockfishManifest);
+const stockfish = join(dirname(stockfishManifest), 'bin', `stockfish-${buildVersion}-lite-single.js`);
 const classifications = [
   [5, 'Best'], [20, 'Excellent'], [50, 'Good'], [100, 'Inaccuracy'], [200, 'Mistake'], [Infinity, 'Blunder'],
 ];
@@ -138,7 +140,7 @@ async function flagExceptionalAccuracy(game) {
 }
 
 export function createAnalysisService(config, telemetry) {
-  const engine = `stockfish-19-lite-single:${config.ANALYSIS_DEPTH}`;
+  const engine = `stockfish-${version}-lite-single:${config.ANALYSIS_DEPTH}`;
   return createReviewQueue({ engine, depth: config.ANALYSIS_DEPTH, analyzeGame, playable, flagExceptionalAccuracy, telemetry });
 }
 

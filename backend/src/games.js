@@ -343,13 +343,21 @@ export function chatHistory(gameId) {
   return Chat.find({ gameId }).sort({ _id: 1 }).select('-gameId').lean();
 }
 
-export async function snapshot(game, userId) {
-  const players = await playerViews([game]);
-  const view = gameView(game, players, userId);
+export function participantView(game, players, userId, chat, now) {
+  const view = gameView(game, players, userId, now);
   if (view.colour && game.mode !== 'AI') {
     view.opponentDisconnectedAt = game.disconnectedAt?.[opposite(view.colour)] ?? null;
     view.chatMuted = Boolean(game.chatMutedBy?.[view.colour]);
-    view.chat = view.chatMuted ? [] : await chatHistory(view.id);
+    view.chat = view.chatMuted ? [] : chat;
   }
   return view;
+}
+
+export async function snapshot(game, userId) {
+  const side = sideOf(game, userId);
+  const [players, chat] = await Promise.all([
+    playerViews([game]),
+    side && game.mode !== 'AI' && !game.chatMutedBy?.[side] ? chatHistory(game.id) : [],
+  ]);
+  return participantView(game, players, userId, chat);
 }

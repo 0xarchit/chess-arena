@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { Suspense, useEffect, useRef } from 'react'
 import { ChartNoAxesColumnIncreasing, CircleUserRound, Eye, LogOut, Settings, Shield, Swords, Volume2, X, Zap } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { useChessSoundPreference } from '../hooks/chessSounds.js'
 import { ArenaMark, PlayerAvatar } from './ArenaIdentity.jsx'
+import { LoadingState } from './States.jsx'
 import { USE_MOCK } from '../api/client.js'
 import '../styles/arena.css'
 
@@ -69,7 +70,9 @@ export default function Layout() {
         </div>
       </header>
       <main id="arena-content" className="arena-main">
-        <Outlet />
+        <Suspense fallback={<LoadingState label="Loading page…" />}>
+          <Outlet />
+        </Suspense>
       </main>
       <dialog ref={settings} className="arena-dialog" aria-labelledby="arena-settings-title">
         <div className="arena-dialog-head">
