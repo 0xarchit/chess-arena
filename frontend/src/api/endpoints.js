@@ -27,6 +27,13 @@ export const authApi = {
     post('/auth/login', USE_MOCK ? { username: email, password, role } : { email, password, role }, { auth: false }),
   demo: (account) => post('/auth/demo', { account }, { auth: false }),
   me: (signal) => get('/auth/me', { signal }),
+  logoutAll: () => post('/auth/logout-all'),
+  recoveryCode: (password) => post('/auth/recovery/code', { password }),
+  recoveryOptions: (signal) => get('/auth/recovery/options', { auth: false, signal }),
+  recoveryEmail: (email) => post('/auth/recovery/email', { email }, { auth: false }),
+  resetPassword: (code, password) => post('/auth/recovery/reset', { code, password }, { auth: false }),
+  exportAccount: () => get('/auth/account/export', { responseType: 'text' }),
+  deleteAccount: (password) => request('DELETE', '/auth/account', { body: { password } }),
 }
 
 export const usersApi = {

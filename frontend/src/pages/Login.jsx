@@ -55,7 +55,9 @@ export default function Login({ admin = false }) {
 
   const related = admin
     ? <Link to="/login">Player sign-in</Link>
-    : <>New here? <Link to="/signup" state={location.state}>Create an account</Link><span aria-hidden="true"> · </span><Link to="/admin/login">Admin sign-in</Link></>
+    : <>New here? <Link to="/signup" state={location.state}>Create an account</Link><span aria-hidden="true"> · </span>
+      {!USE_MOCK && <><Link to="/recover">Forgot password?</Link><span aria-hidden="true"> · </span></>}
+      <Link to="/admin/login">Admin sign-in</Link></>
 
   return (
     <ArenaAuth title={admin ? 'Admin sign-in' : 'Player sign-in'} admin={admin}
