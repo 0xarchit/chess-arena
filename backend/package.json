@@ -15,6 +15,10 @@
     "test:integration": "node --env-file-if-exists=.env --test integration/arena.js"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/otlp-transformer": "0.302.0",
+    "@opentelemetry/resources": "3.1.2",
+    "@opentelemetry/sdk-metrics": "3.1.2",
     "bcryptjs": "^3.0.3",
     "chess.js": "^1.4.0",
     "cors": "^2.8.5",
