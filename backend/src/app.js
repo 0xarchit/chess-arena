@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { extname, relative, sep } from 'node:path';
+import { extname, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
@@ -20,8 +20,44 @@ import { ArenaError, errorHandler, notFound, ok } from './http.js';
 
 const frontendDir = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
 const frontendIndex = fileURLToPath(new URL('../../frontend/dist/index.html', import.meta.url));
-const reservedPaths = /^\/(?:api|socket\.io|health|livez|readyz|assets|stockfish)(?:\/|$)/i;
+const reservedPaths = /^\/(?:api|socket\.io|health|livez|readyz|assets|stockfish|arena)(?:\/|$)/i;
 const versionedAsset = /^(?:assets\/[^/]+-[\w-]{8}\.[\w.]+|stockfish\/\d+\.\d+\.\d+\/stockfish\.(?:js|wasm))$/;
+const assetPath = /^\/(?:(?:assets|arena|stockfish)(?:\/|$)|favicon\.svg$)/i;
+const engineNotice = /^\/stockfish\/(?:Copying|SOURCE)\.txt$/i;
+
+function originOf(value) {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function protectAssets(origins) {
+  return (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    let pathname;
+    try {
+      pathname = posix.normalize(`/${decodeURIComponent(req.path).replaceAll('\\', '/')}`);
+    } catch {
+      return next();
+    }
+    if (!assetPath.test(pathname) || engineNotice.test(pathname)) return next();
+
+    res.vary('Sec-Fetch-Site').vary('Origin').vary('Referer');
+    const site = req.get('Sec-Fetch-Site');
+    if (site === 'same-origin') return next();
+
+    const requester = originOf(req.get('Origin') ?? req.get('Referer'));
+    const localOrigin = originOf(`${req.protocol}://${req.get('Host')}`);
+    if (requester && (requester === localOrigin || origins.includes(requester))) {
+      if (requester !== localOrigin) res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+      return next();
+    }
+    res.set('Cache-Control', 'no-store');
+    next(new ArenaError(403, 'ASSET_ORIGIN', 'This asset is served to Chess Arena pages.'));
+  };
+}
 
 export function createArena(config) {
   const app = express();
@@ -33,6 +69,7 @@ export function createArena(config) {
   app.disable('x-powered-by');
   if (config.TRUST_PROXY) app.set('trust proxy', config.TRUST_PROXY);
   app.use(helmet({
+    referrerPolicy: { policy: 'strict-origin' },
     contentSecurityPolicy: {
       directives: {
         scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
@@ -43,6 +80,7 @@ export function createArena(config) {
   app.use(cors({ origin: config.origins, exposedHeaders: ['Content-Disposition'] }));
   const serveFrontend = existsSync(frontendIndex);
   if (serveFrontend) {
+    app.use(protectAssets(config.origins));
     app.use(express.static(frontendDir, {
       setHeaders(res, filename) {
         if (versionedAsset.test(relative(frontendDir, filename).split(sep).join('/'))) {
