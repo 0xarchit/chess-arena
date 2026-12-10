@@ -166,7 +166,7 @@ docker build -t chess-arena:local .
 docker run --rm -p 127.0.0.1:10000:10000 --env-file backend/.env -e PORT=10000 -e CLIENT_URL=http://localhost:10000 chess-arena:local
 ```
 
-For hosting, use one long-running instance, enable WebSocket connections, set `CLIENT_URL` to the public origin, and use `/health` as the health check. Set `TRUST_PROXY` to the number of trusted reverse-proxy hops in your deployment. The image listens on `PORT`, which defaults to `10000` in Docker.
+For hosting, use one instance, enable WebSocket connections, set `CLIENT_URL` to the public origin, and use `/readyz` for deployment health checks. On Railway, set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=10` and deploy between game sessions. Check `/livez` for process liveness and `/health` for database connectivity. Set `TRUST_PROXY` to the number of trusted reverse-proxy hops. The image listens on `PORT`, which defaults to `10000` in Docker.
 
 For a source deployment, run `npm --prefix frontend run build` followed by `npm --prefix backend start`. Express serves `frontend/dist` from the API port.
 

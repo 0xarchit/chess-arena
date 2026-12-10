@@ -22,10 +22,16 @@ const profanity = /\b(?:fuck(?:ing|er)?|shit|bitch(?:es)?|asshole(?:s)?)\b/gi;
 const html = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const cleanChat = text => text.replace(profanity, word => '*'.repeat(word.length)).replace(/[&<>"']/g, char => html[char]);
 
-export function createRealtime(server, config) {
+export function createRealtime(server, config, accepting = () => true, observe = () => {}) {
+  const pending = new Set();
+  const track = task => {
+    pending.add(task);
+    return task.finally(() => pending.delete(task));
+  };
   const io = new Server(server, {
     cors: { origin: config.origins },
-    allowRequest: (req, callback) => callback(null, !req.headers.origin || config.origins.includes(req.headers.origin)),
+    allowRequest: (req, callback) => callback(null, accepting() &&
+      (!req.headers.origin || config.origins.includes(req.headers.origin))),
     maxHttpBufferSize: 16 * 1024,
   });
   const notifyUser = (id, event, data) => io.to(userRoom(id)).emit(event, data);
@@ -75,7 +81,7 @@ export function createRealtime(server, config) {
   }
 
   function bind(auth, games) {
-    const queue = createQueue(games, (id, event, data) => io.to(id).emit(event, data));
+    const queue = createQueue(games, (id, event, data) => io.to(id).emit(event, data), observe);
     io.use(async (socket, next) => {
       const token = socket.handshake.auth?.token ?? socket.handshake.auth?.accessToken;
       if (token === undefined) return next();
@@ -97,9 +103,11 @@ export function createRealtime(server, config) {
       const rate = new Map();
 
       function handle(event, schema, fn, { role = 'PLAYER', max = 10 } = {}) {
-        socket.on(event, async (body, ack) => {
+        socket.on(event, (body, ack) => track((async () => {
+          const started = performance.now();
           const respond = typeof ack === 'function' ? ack : () => {};
           try {
+            if (!accepting()) throw new ArenaError(503, 'NOT_READY', 'The arena is restarting.');
             const now = Date.now();
             const recent = (rate.get(event) ?? []).filter(at => now - at < 1000);
             if (recent.length >= max) throw new ArenaError(429, 'RATE_LIMITED', 'Slow down and try again.');
@@ -117,8 +125,10 @@ export function createRealtime(server, config) {
             socket.emit('game:error', { ...payload, event, gameId: body?.gameId });
             respond({ success: false, error: payload });
             if (identity && ['ACCOUNT_BANNED', 'UNAUTHENTICATED'].includes(payload.code)) socket.disconnect(true);
+          } finally {
+            if (event === 'game:move') observe('move_ack', performance.now() - started);
           }
-        });
+        })()));
       }
 
       handle('queue:join', queueInput, ({ timeControl: label, rated }, user) => queue.join({
@@ -255,12 +265,13 @@ export function createRealtime(server, config) {
       }), { max: 2 });
 
       socket.on('disconnect', () => {
-        if (identity) queue.leave(userId, socket.id, true).catch(console.error);
-        for (const gameId of new Set([...watches, ...memberships.keys()])) leave(gameId).catch(console.error);
+        if (identity) track(queue.leave(userId, socket.id, true)).catch(console.error);
+        for (const gameId of new Set([...watches, ...memberships.keys()])) track(leave(gameId)).catch(console.error);
       });
     });
     return queue;
   }
 
-  return { io, bind, publish, online, viewers, notifyUser, disconnectUser, disconnectSession };
+  return { io, bind, publish, online, viewers, notifyUser, disconnectUser, disconnectSession,
+    drain: () => Promise.allSettled(pending) };
 }
