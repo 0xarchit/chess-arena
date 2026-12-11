@@ -77,7 +77,7 @@ export function createArena(config) {
       },
     },
   }));
-  app.use(cors({ origin: config.origins, exposedHeaders: ['Content-Disposition'] }));
+  app.use(cors({ origin: config.origins, exposedHeaders: ['Content-Disposition', 'X-Arena-Cache'] }));
   const serveFrontend = existsSync(frontendIndex);
   if (serveFrontend) {
     app.use(protectAssets(config.origins));
