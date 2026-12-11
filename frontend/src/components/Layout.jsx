@@ -37,7 +37,7 @@ export default function Layout() {
         <Link className="arena-brand" to="/" aria-label="Chess Arena home"><ArenaMark /><span>Chess<span>Arena</span></span></Link>
         {!isGame && (
           <nav className="arena-navigation-links" aria-label="Main navigation">
-            {isLanding && <><a href="#play-modes">Play modes</a><a href="#opening-study">Opening studio</a></>}
+            {isLanding && <><a href="#play-modes">Play modes</a><a href="#opening-study">Opening studio</a><a href="#live-games">Live games</a></>}
             {routes.map(({ to, label, icon: Icon }) => {
               if (!user && to !== '/leaderboard') return null
               if (to.includes('#')) {
