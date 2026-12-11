@@ -1,8 +1,13 @@
+import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUpRight, Cpu, Swords, Timer } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { gamesApi } from '../api/endpoints.js'
 import { ArenaMark } from '../components/ArenaIdentity.jsx'
+import LiveGames from '../components/LiveGames.jsx'
 import { RivalPortrait } from '../components/task3/StudyIdentity.jsx'
+import { pollWhileVisible } from '../hooks/visiblePolling.js'
 import BoardShowcase from '../landing/BoardShowcase.jsx'
+import FloatingKnight from '../landing/FloatingKnight.jsx'
 import OpeningStudy from '../landing/OpeningStudy.jsx'
 import '../styles/landing.css'
 
@@ -11,9 +16,77 @@ const formats = [
   { label: 'Blitz', time: '5 + 0' }, { label: 'Rapid', time: '10 + 0' },
 ]
 
-export default function Landing() {
+function LandingLiveGames() {
+  const section = useRef(null)
+  const [live, setLive] = useState()
+
+  useEffect(() => {
+    function startPolling() {
+      return pollWhileVisible(async signal => {
+        try {
+          const data = await gamesApi.live(signal)
+          if (!signal.aborted) setLive(data)
+        } catch {
+          if (!signal.aborted) setLive(null)
+        }
+        return true
+      }, 15000)
+    }
+
+    if (!window.IntersectionObserver) return startPolling()
+
+    let stopPolling
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        stopPolling ??= startPolling()
+      } else {
+        stopPolling?.()
+        stopPolling = undefined
+      }
+    }, { rootMargin: '160px 0px' })
+    observer.observe(section.current)
+    return () => {
+      observer.disconnect()
+      stopPolling?.()
+    }
+  }, [])
+
   return (
-    <div className="landing">
+    <section id="live-games" ref={section} className="landing-live" aria-labelledby="landing-live-title">
+      <header className="landing-section-head">
+        <h2 id="landing-live-title">Watch live games</h2>
+        {live?.onlineCount != null && <span className="landing-online"><span className="arena-presence" /> {live.onlineCount} online</span>}
+      </header>
+      {live === undefined && <p className="landing-live-status" role="status">Loading live games…</p>}
+      {live === null && <p className="landing-live-status" role="status">Live games are temporarily unavailable.</p>}
+      {live && <LiveGames live={live.items.slice(0, 3)} />}
+    </section>
+  )
+}
+
+export default function Landing() {
+  const landing = useRef(null)
+
+  useEffect(() => {
+    if (!window.IntersectionObserver || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+    const observer = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue
+        target.classList.add('landing-revealed')
+        observer.unobserve(target)
+      }
+    })
+
+    landing.current.querySelectorAll(
+      '.landing-section-head, .landing-mode, .landing-study-copy, .landing-review-copy, .landing-join-copy',
+    )
+      .forEach(target => observer.observe(target))
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div className="landing" ref={landing}>
       <section className="landing-hero" aria-labelledby="landing-title">
         <div className="landing-wrap landing-hero-layout">
           <div className="landing-intro">
@@ -63,6 +136,22 @@ export default function Landing() {
           </div>
         </section>
         <OpeningStudy />
+        <section className="landing-review" aria-labelledby="landing-review-title">
+          <FloatingKnight />
+          <div className="landing-review-copy">
+            <h2 id="landing-review-title">See what decided <em>the game.</em></h2>
+            <p>Replay your matches with Stockfish evaluations, then practise the positions where you missed a better move.</p>
+            <Link className="landing-text-link" to="/ai?practice=puzzles">Practise your positions <ArrowUpRight aria-hidden="true" /></Link>
+          </div>
+        </section>
+        <LandingLiveGames />
+        <section className="landing-join" aria-labelledby="landing-join-title">
+          <div className="landing-join-copy">
+            <h2 id="landing-join-title">Ready to play?</h2>
+            <p>Take a seat, choose a clock, and make your first move.</p>
+          </div>
+          <Link className="landing-primary" to="/signup">Join the arena <ArrowUpRight aria-hidden="true" /></Link>
+        </section>
         <footer className="landing-footer">
           <a href="#landing-title" aria-label="Chess Arena, back to top"><ArenaMark /> Chess Arena</a>
           <nav aria-label="Account links"><Link to="/login">Player sign-in</Link><Link to="/admin/login">Admin sign-in</Link></nav>
