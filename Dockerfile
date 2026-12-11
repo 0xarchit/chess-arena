@@ -35,4 +35,4 @@ COPY backend/src/ ./src/
 COPY backend/scripts/ ./scripts/
 USER node
 EXPOSE 10000
-CMD ["node", "src/server.js"]
+CMD ["node", "--experimental-loader=@opentelemetry/instrumentation/hook.mjs", "--import", "./src/tracing.js", "src/server.js"]

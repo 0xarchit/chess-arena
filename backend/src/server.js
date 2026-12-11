@@ -3,6 +3,7 @@ import { createArena } from './app.js';
 import { readConfig } from './config.js';
 import { connectDb } from './db.js';
 import { migrateDemoAdmin } from './demo-admin.js';
+import { stopTracing } from './tracing.js';
 
 let arena;
 try {
@@ -30,7 +31,13 @@ try {
       console.error('Arena shutdown failed:', error.name);
       process.exitCode = 1;
     } finally {
-      clearTimeout(limit);
+      try {
+        await stopTracing();
+      } catch (error) {
+        console.error('Tracing shutdown failed:', error.name);
+      } finally {
+        clearTimeout(limit);
+      }
     }
   }
   let shuttingDown = false;
@@ -40,5 +47,6 @@ try {
   console.error(error);
   await arena?.close().catch(() => {});
   await mongoose.disconnect();
+  await stopTracing().catch(() => {});
   process.exitCode = 1;
 }

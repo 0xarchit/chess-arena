@@ -89,10 +89,16 @@ jobs:
 
       - name: Smoke-test the release image
         run: |
+          docker run -d --name arena-valkey --network host valkey/valkey:8.1 \
+            valkey-server --bind 127.0.0.1
+          timeout 30 bash -c 'until docker exec arena-valkey valkey-cli ping | grep -q PONG; do sleep 1; done'
           docker run -d --name arena-app --network host \
             -e "MONGO_URI=$TEST_MONGO_URI" \
             -e "JWT_SECRET=$(openssl rand -hex 32)" \
             -e CLIENT_URL=http://127.0.0.1:10000 \
+            -e VALKEY_URL=redis://127.0.0.1:6379 \
+            -e ARENA_TRACING_ENABLED=true \
+            -e OTEL_TRACES_EXPORTER=console \
             "$APP_IMAGE:$GITHUB_SHA"
           base=http://127.0.0.1:10000
           curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused "$base/health"
@@ -116,6 +122,34 @@ jobs:
           curl --fail --silent "$base/stockfish/Copying.txt" -o /dev/null
           curl --fail --silent "$base/socket.io/?EIO=4&transport=polling" | grep -q '"sid":'
 
+      - name: Verify request and dependency spans
+        run: |
+          base=http://127.0.0.1:10000
+          timeout 15 bash -c '
+            until curl -fsS -D - -o /dev/null "$1/api/v1/leaderboard?category=rapid&limit=10" | grep -qi "^X-Arena-Cache: HIT"; do
+              sleep 1
+            done' _ "$base"
+          trace_id=4bf92f3577b34da6a3ce929d0e0e4736
+          curl -fsS -D /tmp/arena-trace-headers -o /dev/null \
+            -H "traceparent: 00-$trace_id-00f067aa0ba902b7-01" \
+            "$base/api/v1/leaderboard?category=bullet&limit=10"
+          grep -qi '^X-Arena-Cache: MISS' /tmp/arena-trace-headers
+          docker stop arena-app
+          docker logs arena-app > /tmp/arena-spans.log
+          node --input-type=module - "$trace_id" <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const traceId = process.argv[2];
+          const spans = readFileSync('/tmp/arena-spans.log', 'utf8')
+            .split(/^}$/m).filter(span => span.includes(`\n  traceId: '${traceId}'`));
+          const server = spans.find(span => span.includes("\n  kind: 1,"));
+          assert.ok(server?.includes("spanId: '00f067aa0ba902b7'"), 'Expected Railway trace parent on server span');
+          for (const scope of ['@opentelemetry/instrumentation-mongodb', 'chess-arena.valkey']) {
+            assert.ok(spans.some(span => span.includes(scope) && span.includes("\n  kind: 2,")),
+              `Expected ${scope} client span in the same trace`);
+          }
+          NODE
+
       - name: Publish verified image
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
@@ -130,3 +164,4 @@ jobs:
         run: |
           docker logs arena-app 2>&1 || true
           docker logs arena-mongo 2>&1 || true
+          docker logs arena-valkey 2>&1 || true

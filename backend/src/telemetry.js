@@ -18,7 +18,7 @@ const timestamp = () => {
 function exporterHeaders(config) {
   const headers = new Headers();
   if (config.OTEL_AUTHORIZATION) headers.set('Authorization', config.OTEL_AUTHORIZATION);
-  for (const entry of (config.OTEL_EXPORTER_OTLP_HEADERS ?? '').split(',')) {
+  for (const entry of (config.ARENA_TELEMETRY_OTLP_HEADERS ?? '').split(',')) {
     if (!entry.trim()) continue;
     const equals = entry.indexOf('=');
     if (equals < 1) throw new Error('Invalid OTLP header');
@@ -28,11 +28,11 @@ function exporterHeaders(config) {
 }
 
 export function createTelemetry(config) {
-  const endpoint = config.OTEL_EXPORTER_OTLP_ENDPOINT;
+  const endpoint = config.ARENA_TELEMETRY_OTLP_ENDPOINT;
   const inactive = { observe() {}, count() {}, failure() {}, async close() {} };
   if (!endpoint) return inactive;
-  const protocol = config.OTEL_EXPORTER_OTLP_PROTOCOL ||
-    (config.OTEL_AUTHORIZATION && !config.OTEL_EXPORTER_OTLP_HEADERS ? 'http/json' : 'http/protobuf');
+  const protocol = config.ARENA_TELEMETRY_OTLP_PROTOCOL ||
+    (config.OTEL_AUTHORIZATION && !config.ARENA_TELEMETRY_OTLP_HEADERS ? 'http/json' : 'http/protobuf');
   if (!['http/protobuf', 'http/json'].includes(protocol)) {
     console.warn('Telemetry disabled. Use http/protobuf or http/json.');
     return inactive;

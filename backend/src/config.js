@@ -14,10 +14,10 @@ const settings = z.object({
   ANALYSIS_DEPTH: z.coerce.number().int().min(1).max(20).default(12),
   VALKEY_URL: z.preprocess(value => value || undefined,
     z.url().refine(value => ['redis:', 'rediss:'].includes(new URL(value).protocol)).optional()),
-  OTEL_EXPORTER_OTLP_ENDPOINT: z.preprocess(value => value || undefined,
+  ARENA_TELEMETRY_OTLP_ENDPOINT: z.preprocess(value => value || undefined,
     z.url().refine(value => new URL(value).protocol === 'https:', 'Use an HTTPS telemetry endpoint.').optional()),
-  OTEL_EXPORTER_OTLP_PROTOCOL: z.string().optional(),
-  OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
+  ARENA_TELEMETRY_OTLP_PROTOCOL: z.string().optional(),
+  ARENA_TELEMETRY_OTLP_HEADERS: z.string().optional(),
   OTEL_SERVICE_NAME: z.string().min(1).max(80).optional(),
   OTEL_AUTHORIZATION: z.string().optional(),
   MAILEROO_API_KEY: z.string().trim().optional(),
@@ -29,6 +29,13 @@ const settings = z.object({
 });
 
 export function readConfig(env = process.env) {
-  const config = settings.parse(env);
+  // Existing deployments keep their shared collector until app tracing is enabled.
+  const legacy = env.ARENA_TRACING_ENABLED !== 'true';
+  const config = settings.parse({
+    ...env,
+    ARENA_TELEMETRY_OTLP_ENDPOINT: env.ARENA_TELEMETRY_OTLP_ENDPOINT ?? (legacy ? env.OTEL_EXPORTER_OTLP_ENDPOINT : undefined),
+    ARENA_TELEMETRY_OTLP_PROTOCOL: env.ARENA_TELEMETRY_OTLP_PROTOCOL ?? (legacy ? env.OTEL_EXPORTER_OTLP_PROTOCOL : undefined),
+    ARENA_TELEMETRY_OTLP_HEADERS: env.ARENA_TELEMETRY_OTLP_HEADERS ?? (legacy ? env.OTEL_EXPORTER_OTLP_HEADERS : undefined),
+  });
   return { ...config, origins: config.CLIENT_URL.split(',').map(url => new URL(url.trim()).origin) };
 }

@@ -3,6 +3,20 @@ import test from 'node:test';
 import { readConfig } from '../src/config.js';
 import { createTelemetry } from '../src/telemetry.js';
 
+test('Railway trace settings are independent of the HTTPS metrics and logs collector', () => {
+  const config = readConfig({
+    MONGO_URI: 'mongodb://127.0.0.1/test',
+    JWT_SECRET: 'integration-test-signing-key-at-least-32-characters',
+    ARENA_TRACING_ENABLED: 'true',
+    OTEL_EXPORTER_OTLP_ENDPOINT: 'http://railway-collector.internal:4318',
+    OTEL_EXPORTER_OTLP_HEADERS: 'X-Test=trace',
+    ARENA_TELEMETRY_OTLP_ENDPOINT: 'https://metrics.example.test/otlp',
+    ARENA_TELEMETRY_OTLP_HEADERS: 'X-Test=metrics',
+  });
+  assert.equal(config.ARENA_TELEMETRY_OTLP_ENDPOINT, 'https://metrics.example.test/otlp');
+  assert.equal(config.ARENA_TELEMETRY_OTLP_HEADERS, 'X-Test=metrics');
+});
+
 test('OTLP uses the configured protocol and decodes standard headers', async t => {
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
