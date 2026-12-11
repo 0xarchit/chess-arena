@@ -159,7 +159,7 @@ function engineLine(fen, variation) {
   return line;
 }
 
-export async function explainMove(game, ply, config) {
+export async function explainMove(game, ply, config, { allowProvider = true } = {}) {
   if (!playable(game)) throw new ArenaError(409, 'GAME_NOT_FINISHED', 'Review becomes available after the game.');
   const move = game.moves[ply - 1];
   if (!move) throw new ArenaError(404, 'MOVE_NOT_FOUND', 'Move not found.');
@@ -193,7 +193,7 @@ export async function explainMove(game, ply, config) {
   }
   sentences.push(`The evaluation loss was ${classification.loss.toFixed(2)} pawns.`);
   const fallback = sentences.join(' ');
-  if (!config.AI_API_KEY) return { explanation: fallback, source: 'engine', facts };
+  if (!allowProvider || !config.AI_API_KEY) return { explanation: fallback, source: 'engine', facts };
 
   try {
     const response = await fetch(config.AI_API_URL, {

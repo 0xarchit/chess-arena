@@ -2,7 +2,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { Login, User } from './db.js';
 import { demoAccounts, reservedDemoIdentity } from './demo-admin.js';
@@ -36,7 +35,7 @@ export function account(user, includeRole = false) {
   return view;
 }
 
-export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
+export function createAuth(config, revokeSockets, publicCache, disconnectUser, rateLimits) {
   async function identify(token) {
     if (typeof token !== 'string' || !token || token.length > 4096) throw unauthorized();
     let claims;
@@ -58,14 +57,19 @@ export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
     return { user, sessionId: session._id, token };
   }
 
-  async function required(req, res, next) {
-    const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
-    req.auth = await identify(token);
-    next();
+  function accountQuota(...policies) {
+    return async (req, res, next) => {
+      const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+      req.auth = await identify(token);
+      const id = req.auth.user.id;
+      await rateLimits.enforce(res, ['account', id], ...policies.map(policy => [policy, id]));
+      next();
+    };
   }
+  const required = accountQuota();
 
   function optional(req, res, next) {
-    return req.headers.authorization === undefined ? next() : required(req, res, next);
+    return req.headers.authorization === undefined ? rateLimits.guest(req, res, next) : required(req, res, next);
   }
 
   function restrict(role) {
@@ -99,10 +103,7 @@ export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
-  routes.use(rateLimit({
-    windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: 'draft-8', legacyHeaders: false,
-    handler: (req, res, next) => next(new ArenaError(429, 'RATE_LIMITED', 'Too many auth requests. Try again later.')),
-  }));
+  const authLimit = rateLimits.byIp('auth');
   const signUp = async (req, res) => {
     const input = register.parse(req.body);
     if (reservedDemoIdentity(input.username.toLowerCase(), input.email)) {
@@ -115,9 +116,10 @@ export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
     publicCache.invalidate('leaderboard');
     ok(res, await issue(user), 201);
   };
-  routes.post(['/register', '/signup'], signUp);
-  routes.post('/login', async (req, res) => {
+  routes.post(['/register', '/signup'], authLimit, signUp);
+  routes.post('/login', authLimit, async (req, res) => {
     const input = login.parse(req.body);
+    await rateLimits.login(req, res, input.email);
     const user = await User.findOne({ email: input.email }).select('+passwordHash');
     if (!(await bcrypt.compare(input.password, user?.passwordHash ?? dummyHash)) || !user) {
       throw invalidCredentials();
@@ -133,7 +135,7 @@ export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
     if (user.isBanned) throw banned();
     ok(res, await issue(user));
   });
-  routes.post('/demo', async (req, res) => {
+  routes.post('/demo', authLimit, async (req, res) => {
     const { account: key } = demoLogin.parse(req.body);
     const identity = demoAccounts.get(key);
     const unavailable = () => new ArenaError(404, 'DEMO_UNAVAILABLE', 'This demo account is unavailable.');
@@ -143,7 +145,7 @@ export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
     if (user.isBanned) throw banned();
     ok(res, await issue(user));
   });
-  routes.post('/refresh', async (req, res) => {
+  routes.post('/refresh', authLimit, async (req, res) => {
     const { refreshToken } = refresh.parse(req.body);
     const nextToken = newRefreshToken();
     const session = await Login.findOneAndUpdate({
@@ -165,6 +167,6 @@ export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
     ok(res, { signedOut: true });
   });
   const player = restrict('PLAYER');
-  addAccountRoutes(routes, { config, required, player, disconnectUser, publicCache, email, password, hashToken });
-  return { routes, identify, required, optional, player, admin: restrict('ADMIN') };
+  addAccountRoutes(routes, { config, required, player, disconnectUser, publicCache, email, password, hashToken, rateLimits });
+  return { routes, identify, required, optional, player, accountQuota, admin: restrict('ADMIN') };
 }

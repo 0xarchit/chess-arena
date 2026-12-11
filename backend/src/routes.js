@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { account, forbidden, usernameInput } from './auth.js';
 import { pgnOf, sideOf } from './chess.js';
@@ -49,8 +48,9 @@ function summary(game, players, viewerId) {
   return listing;
 }
 
-export function arenaRoutes({ auth, games, analysis, challenges, realtime, config, publicCache }) {
+export function arenaRoutes({ auth, games, analysis, challenges, realtime, config, publicCache, rateLimits }) {
   const routes = Router();
+  let coachCalls = 0;
   async function readableGame(req, id = objectId.parse(req.params.id)) {
     const game = await games.load(id);
     const user = req.auth?.user;
@@ -60,13 +60,13 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
 
   routes.use('/auth', auth.routes);
   routes.use('/friends', friendRoutes(auth, realtime.notifyUser));
-  routes.get('/platform', (req, res) => ok(res, { onlinePlayers: realtime.online() }));
+  routes.get('/platform', rateLimits.guest, (req, res) => ok(res, { onlinePlayers: realtime.online() }));
   routes.use(['/games', '/challenges', '/users', '/coach/explain'], (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
 
-  routes.get('/games/live', async (req, res) => {
+  routes.get('/games/live', rateLimits.guest, async (req, res) => {
     const query = pageInput.parse(req.query);
     const { page, limit, search, sort } = query;
     const load = async () => {
@@ -211,7 +211,7 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     const players = await playerViews(page.items);
     ok(res, { ...page, items: page.items.map(game => summary(game, players)) });
   });
-  routes.get('/leaderboard', async (req, res) => {
+  routes.get('/leaderboard', rateLimits.guest, async (req, res) => {
     const query = pageInput.extend({ category: category.default('blitz') }).parse(req.query);
     const load = async () => {
       const filter = { role: 'PLAYER', isBanned: false };
@@ -233,23 +233,28 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     ok(res, data);
   });
 
-  const analysisLimit = rateLimit({
-    windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false,
-    handler: (req, res, next) => next(new ArenaError(429, 'RATE_LIMITED', 'Try again in a minute.')),
-  });
   routes.get('/games/:id/analysis', auth.required, async (req, res) => {
     const result = await analysis.request(await readableGame(req), false);
     ok(res, result, ['QUEUED', 'RUNNING'].includes(result.status) ? 202 : 200);
   });
-  routes.post('/games/:id/analysis', auth.required, analysisLimit, async (req, res) => {
+  routes.post('/games/:id/analysis', auth.accountQuota('review'), async (req, res) => {
     if (req.auth.user.role === 'DEMO_ADMIN') throw forbidden();
     const result = await analysis.request(await readableGame(req), true);
     ok(res, result, ['QUEUED', 'RUNNING'].includes(result.status) ? 202 : 200);
   });
-  routes.post('/coach/explain', auth.required, analysisLimit, async (req, res) => {
+  routes.post('/coach/explain', auth.accountQuota('coach'), async (req, res) => {
     if (req.auth.user.role === 'DEMO_ADMIN') throw forbidden();
     const { gameId, ply } = z.object({ gameId: objectId, ply: z.number().int().min(1) }).parse(req.body);
-    ok(res, await explainMove(await readableGame(req, gameId), ply, config));
+    const game = await readableGame(req, gameId);
+    if (!config.AI_API_KEY || res.locals.rateLimitFallback || coachCalls >= 2) {
+      return ok(res, await explainMove(game, ply, config, { allowProvider: false }));
+    }
+    coachCalls++;
+    try {
+      ok(res, await explainMove(game, ply, config));
+    } finally {
+      coachCalls--;
+    }
   });
   routes.get('/games/:id/summary', auth.required, async (req, res) =>
     ok(res, await reviewSummary(await readableGame(req))));

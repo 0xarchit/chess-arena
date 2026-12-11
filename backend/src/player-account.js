@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import bcrypt from 'bcryptjs';
-import { rateLimit } from 'express-rate-limit';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { Challenge, Chat, Friendship, Game, Login, Rating, Report, User } from './db.js';
@@ -76,12 +75,9 @@ async function* exportAccount(user) {
   yield '}';
 }
 
-export function addAccountRoutes(routes, { config, required, player, disconnectUser, publicCache, email, password, hashToken }) {
+export function addAccountRoutes(routes, { config, required, player, disconnectUser, publicCache, email, password, hashToken, rateLimits }) {
   const emailEnabled = Boolean(config.MAILEROO_API_KEY && config.MAILEROO_SENDER);
-  const recoveryLimit = rateLimit({
-    windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: 'draft-8', legacyHeaders: false,
-    handler: (_req, _res, next) => next(new ArenaError(429, 'RATE_LIMITED', 'Try account recovery again later.')),
-  });
+  const recoveryLimit = rateLimits.byIp('auth', 'recovery');
   async function verifyPlayer(req) {
     const { password } = z.object({ password: currentPassword }).parse(req.body);
     const actor = req.auth.user;
@@ -111,13 +107,14 @@ export function addAccountRoutes(routes, { config, required, player, disconnectU
     ok(res, { code });
   });
 
-  routes.get('/recovery/options', (_req, res) =>
+  routes.get('/recovery/options', rateLimits.guest, (_req, res) =>
     ok(res, { email: emailEnabled }));
   routes.post('/recovery/email', recoveryLimit, async (req, res) => {
     const { email: address } = z.object({ email }).parse(req.body);
     if (!emailEnabled) {
       throw new ArenaError(503, 'RECOVERY_EMAIL_UNAVAILABLE', 'Use a saved recovery code for this arena.');
     }
+    if (!await rateLimits.recoveryEmail(res, address)) return ok(res, { accepted: true }, 202);
     const code = newCode();
     const resetHash = hashToken(code);
     const now = Date.now();

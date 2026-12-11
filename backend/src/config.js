@@ -14,6 +14,7 @@ const settings = z.object({
   ANALYSIS_DEPTH: z.coerce.number().int().min(1).max(20).default(12),
   VALKEY_URL: z.preprocess(value => value || undefined,
     z.url().refine(value => ['redis:', 'rediss:'].includes(new URL(value).protocol)).optional()),
+  RATE_LIMIT_NAMESPACE: z.preprocess(value => value || undefined, z.string().trim().min(1).max(80).optional()),
   ARENA_TELEMETRY_OTLP_ENDPOINT: z.preprocess(value => value || undefined,
     z.url().refine(value => new URL(value).protocol === 'https:', 'Use an HTTPS telemetry endpoint.').optional()),
   ARENA_TELEMETRY_OTLP_PROTOCOL: z.string().optional(),
