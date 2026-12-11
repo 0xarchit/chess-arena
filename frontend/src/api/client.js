@@ -5,11 +5,12 @@ export const API_BASE = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
 export class ApiError extends Error {
-  constructor(code, message, status, details) {
+  constructor(code, message, status, details, retryAfterMs) {
     super(message)
     this.code = code
     this.status = status
     this.details = details
+    this.retryAfterMs = retryAfterMs
   }
 }
 
@@ -41,11 +42,14 @@ async function transport(method, path, { body, responseType, signal }, token) {
 
   if (!res.ok || payload?.success === false) {
     const err = payload?.error
+    const retryAfter = res.headers.get('Retry-After')
+    const retryMs = /^\d+$/.test(retryAfter ?? '') ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now()
     throw new ApiError(
       err?.code || 'REQUEST_FAILED',
       err?.message || `Request failed (${res.status})`,
       res.status,
       err?.details,
+      Number.isFinite(retryMs) ? Math.max(1000, retryMs) : undefined,
     )
   }
   return payload?.data ?? payload

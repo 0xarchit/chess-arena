@@ -163,6 +163,7 @@ export default function Lobby() {
           setLiveError('')
         }
       } catch (error) {
+        if (error.retryAfterMs) return error.retryAfterMs
         if (!signal.aborted) setLiveError(error.message)
       } finally {
         if (!signal.aborted) setLiveRefreshing(false)

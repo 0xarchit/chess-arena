@@ -81,7 +81,7 @@ export const challengesApi = {
   create: ({ timeControl, rated, colour, to }) =>
     post('/challenges', { timeControl, rated, colour, to }),
   list: (direction, page, opts) => get(`/challenges?direction=${direction}&page=${page}&limit=8`, opts),
-  inspect: (token) => get(`/challenges/${encodeURIComponent(token)}`),
+  inspect: (token, opts) => get(`/challenges/${encodeURIComponent(token)}`, opts),
   accept: (token) => post(`/challenges/${encodeURIComponent(token)}/accept`, {}),
   close: (token, decision) => post(`/challenges/${encodeURIComponent(token)}/${decision}`, {}),
 }

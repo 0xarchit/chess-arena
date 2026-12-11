@@ -30,7 +30,8 @@ function LandingLiveGames() {
         try {
           const data = await gamesApi.live(signal)
           if (!signal.aborted) { setLive(data); setLiveError(false) }
-        } catch {
+        } catch (error) {
+          if (error.retryAfterMs) return error.retryAfterMs
           if (!signal.aborted) setLiveError(true)
         } finally {
           if (!signal.aborted) setRefreshing(false)
