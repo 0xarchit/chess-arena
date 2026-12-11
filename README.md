@@ -495,6 +495,24 @@ For integration tests, set `TEST_MONGO_URI` in `backend/.env` to a disposable re
 TEST_MONGO_URI=mongodb://127.0.0.1:27017/chess_arena_test?replicaSet=rs0
 ```
 
+## 10-minute stress test
+
+On 12 December 2026 (IST), the Hugging Face bot dashboard ran a 10-minute test against v1.3.3 on a single Railway instance. The run included ramp-up with 50 bot players in unrated 3+2 games, 150 spectator clients, and 3 public reads/s split between the live games list and blitz leaderboard. [v1.3.3 release](https://github.com/0xarchit/chess-arena/releases/tag/v1.3.3)
+
+The run peaked at **25 concurrent games** and **150 spectators**. At the start of shutdown, the dashboard showed **20 completed games**, **1,791 successful public reads** at an average of **3.0 reads/s**, and **36,489 spectator move updates**. The bot panel recorded zero errors or rate-limit rejections for the operations below and zero spectator errors.
+
+| Operation | Successful | Client p50 | Client p95 |
+| --- | ---: | ---: | ---: |
+| Live games list | 896 | 467 ms | 605 ms |
+| Blitz leaderboard | 895 | 335 ms | 461 ms |
+| Move acknowledgements | 5,993 | 596 ms | 832 ms |
+
+The client move latency percentiles use the last 2,048 successful acknowledgements.
+
+- **Valkey public cache.** The bot dashboard recorded 565 hits, 555 misses, and 671 unavailable responses. Cache unavailability caused 37.5% of successful public reads to fall back to MongoDB.
+- **Grafana.** The 15-minute dashboard capture covering the run showed a server-side move acknowledgement p95 of 587 ms, an event loop delay p95 of 49.3 ms, and a 49.8% cache hit ratio among hits and misses.
+- **Railway.** The dashboard showed approximately 3,610 requests, 14,700 application spans, and zero server errors. CPU peaked near 0.35 cores and memory near 210 MiB. Network ingress peaked near 200 KiB/s and egress near 50 KiB/s. The aggregate response-time distribution showed a p50 of 119 ms, a p90 of 394 ms, and a p99 of 588 seconds. The request types behind the p99 remain unverified.
+
 ## Deployment
 
 The Docker image serves the frontend, REST API, Socket.IO, and engine assets on one origin. To try the image locally, point `MONGO_URI` in your env file at a database reachable **from the container**, such as Atlas. A loopback address inside the container refers to the container itself. From the repository root, run the following commands, then open http://localhost:10000.
