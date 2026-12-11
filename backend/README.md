@@ -66,7 +66,7 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Either friend | `DELETE /friends/:id` | Remove an accepted friendship by its ID from the friends list. |
 | Public or authorized | `GET /games/:id`, `GET /games/:id/pgn` | Snapshot and PGN for a public game, a participant's own game, or a human game viewed by a full admin. Participant chat is delivered via Socket.IO. |
 | Participant | `PATCH /games/:id/visibility` | Send `{ allowed: true }` or `{ allowed: false }`. Both players must allow spectators. Returns `{ public, optedIn, opponentOptedIn, revision }` from the caller's perspective. |
-| Public | `GET /users/:username`, `GET /users/:username/games`, `GET /leaderboard` | Ratings, stats, and public games. Sign in to see your full game history and rating history with game IDs. |
+| Public | `GET /users/:username`, `GET /users/:username/games`, `GET /leaderboard` | Ratings, stats, and public games. Sign in to see your full game history and the game IDs for your private rating history entries. |
 | Player | `POST /challenges` | Create a link with time control, rated flag, colour, and optional recipient username in `to`. |
 | Player | `GET /challenges` | List your pending challenges. Use `direction=INCOMING` (default) or `OUTGOING`. |
 | Public / player | `GET /challenges/:token`, `POST /challenges/:token/accept` | Inspect a link or accept it as a player. Acceptance is idempotent for the recipient. Once accepted, only participants can inspect the game ID on the invitation. |

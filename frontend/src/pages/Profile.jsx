@@ -68,10 +68,10 @@ function RatingChart({ points, label }) {
 export default function Profile() {
   const { username } = useParams()
   const { user } = useSession()
-  return <PlayerProfile key={`${username}:${user?.id ?? ''}`} username={username} />
+  return <PlayerProfile key={`${username}:${user?.id ?? ''}`} username={username} viewerId={user?.id} />
 }
 
-function PlayerProfile({ username }) {
+function PlayerProfile({ username, viewerId }) {
   const toast = useToast()
   const [category, setCategory] = useState('all')
   const [page, setPage] = useState(1)
@@ -210,6 +210,9 @@ function PlayerProfile({ username }) {
                       <td style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>{g.endReason}</td>
                       <td>
                         {g.status !== 'ABORTED' && <><Link to={`/review/${g.id}`}>Review</Link>{' · '}</>}
+                        {g.status === 'ABORTED' && g.mode !== 'AI' && viewerId === profile.id && (
+                          <><Link to={`/game/${g.id}`}>Game room</Link>{' · '}</>
+                        )}
                         <button
                           className="btn ghost career-download" type="button"
                           onClick={() => downloadPgn(g.id)}
