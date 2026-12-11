@@ -81,8 +81,9 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
         })),
       };
     };
-    const result = page === 1 && limit === 20 && !search && sort === '-createdAt'
-      ? await publicCache.read('live', '', 5, load) : await load();
+    const { data: result, status } = page === 1 && limit === 20 && !search && sort === '-createdAt'
+      ? await publicCache.read('live', '', 5, load) : { data: await load(), status: 'BYPASS' };
+    res.set('X-Arena-Cache', status);
     ok(res, { ...result, items: result.items.map(game => ({ ...game, viewers: realtime.viewers(game.id) })) });
   });
   routes.get('/games/active', auth.player, async (req, res) => {
@@ -192,8 +193,11 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
         })),
       };
     };
-    ok(res, query.page === 1 && !query.search && [10, 20].includes(query.limit)
-      ? await publicCache.read('leaderboard', `${query.category}:${query.limit}`, 30, load) : await load());
+    const { data, status } = query.page === 1 && !query.search && [10, 20].includes(query.limit)
+      ? await publicCache.read('leaderboard', `${query.category}:${query.limit}`, 30, load)
+      : { data: await load(), status: 'BYPASS' };
+    res.set('X-Arena-Cache', status);
+    ok(res, data);
   });
 
   const analysisLimit = rateLimit({

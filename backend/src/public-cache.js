@@ -28,14 +28,16 @@ export function createPublicCache(url, telemetry) {
     if (pending.has(key)) return pending.get(key);
     const operation = (async () => {
       const cache = readyClient();
+      let status = client ? 'UNAVAILABLE' : 'BYPASS';
       if (cache) {
         try {
           const value = await cache.get(key);
           if (value !== null) {
             const data = JSON.parse(value);
             telemetry.count('cache_hits');
-            return data;
+            return { data, status: 'HIT' };
           }
+          status = 'MISS';
           telemetry.count('cache_misses');
         } catch {
           retryAt = Date.now() + 5000;
@@ -48,7 +50,7 @@ export function createPublicCache(url, telemetry) {
         void client.set(key, JSON.stringify(data), { expiration: { type: 'EX', value: seconds } })
           .catch(() => { retryAt = Date.now() + 5000; telemetry.count('cache_unavailable'); });
       }
-      return data;
+      return { data, status };
     })().finally(() => pending.delete(key));
     pending.set(key, operation);
     return operation;

@@ -59,6 +59,12 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   await arena.start();
   assert.equal((await health('/readyz')).status, 200);
   assert.equal((await Game.findById(interrupted.id)).endReason, 'TIMEOUT');
+  for (const path of ['/games/live', '/games/live?limit=5', '/leaderboard?limit=10']) {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-arena-cache'), 'BYPASS');
+    assert.equal((await response.json()).success, true);
+  }
   async function request(path, { method = 'GET', body, token } = {}) {
     const response = await fetch(base + path, {
       method,
