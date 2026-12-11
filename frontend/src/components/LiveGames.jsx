@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import { ArrowUpRight, Eye, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { gamesApi } from '../api/endpoints.js'
@@ -11,12 +11,7 @@ import { ErrorState, LoadingState } from './States.jsx'
 function AllLiveGames({ onWatch }) {
   const [page, setPage] = useState(1)
   const load = useCallback(({ signal }) => gamesApi.livePage(page, signal), [page])
-  const { data, loading, refreshing, error, refresh } = useTask3Resource(load)
-
-  useEffect(() => {
-    const timer = window.setInterval(() => { if (!document.hidden) refresh() }, 15000)
-    return () => window.clearInterval(timer)
-  }, [refresh])
+  const { data, loading, refreshing, error, refresh } = useTask3Resource(load, true, 15000)
 
   if (loading) return <LoadingState label="Loading live games…" />
   if (error) return <ErrorState title="Live games unavailable" message={error} onRetry={refresh} />

@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import { rateLimit } from 'express-rate-limit';
 import mongoose from 'mongoose';
 import { createAuth } from './auth.js';
 import { createGameService, isPublicGame } from './games.js';
@@ -15,6 +14,7 @@ import { createRealtime } from './realtime.js';
 import { createDeadlineScheduler } from './deadlines.js';
 import { createTelemetry } from './telemetry.js';
 import { createPublicCache } from './public-cache.js';
+import { createRateLimits } from './rate-limit.js';
 import { arenaRoutes } from './routes.js';
 import { ArenaError, errorHandler, notFound, ok } from './http.js';
 
@@ -64,6 +64,7 @@ export function createArena(config) {
   const server = createServer(app);
   const telemetry = createTelemetry(config);
   const publicCache = createPublicCache(config.VALKEY_URL, telemetry);
+  const rateLimits = createRateLimits(config, telemetry);
   let ready = false;
   let closing;
   app.disable('x-powered-by');
@@ -77,7 +78,7 @@ export function createArena(config) {
       },
     },
   }));
-  app.use(cors({ origin: config.origins, exposedHeaders: ['Content-Disposition', 'X-Arena-Cache'] }));
+  app.use(cors({ origin: config.origins, exposedHeaders: ['Content-Disposition', 'X-Arena-Cache', 'Retry-After'] }));
   const serveFrontend = existsSync(frontendIndex);
   if (serveFrontend) {
     app.use(protectAssets(config.origins));
@@ -89,11 +90,6 @@ export function createArena(config) {
       },
     }));
   }
-  app.use(express.json({ limit: '32kb' }));
-  app.use(rateLimit({
-    windowMs: 60 * 1000, limit: 400, standardHeaders: 'draft-8', legacyHeaders: false,
-    handler: (req, res, next) => next(new ArenaError(429, 'RATE_LIMITED', 'Try again in a minute.')),
-  }));
   app.get('/health', (req, res) => {
     const database = mongoose.connection.readyState === 1 ? 'connected' : 'unavailable';
     if (database !== 'connected') throw new ArenaError(503, 'DATABASE_UNAVAILABLE', 'The database is unavailable.');
@@ -108,9 +104,10 @@ export function createArena(config) {
   });
   app.use('/api/v1', (_req, _res, next) => next(ready ? undefined :
     new ArenaError(503, 'NOT_READY', 'The arena is not ready.')));
+  app.use('/api/v1', rateLimits.ingress, express.json({ limit: '32kb' }));
 
   const realtime = createRealtime(server, config, () => ready, telemetry.observe);
-  const auth = createAuth(config, realtime.disconnectSession, publicCache, realtime.disconnectUser);
+  const auth = createAuth(config, realtime.disconnectSession, publicCache, realtime.disconnectUser, rateLimits);
   const games = createGameService(config, result => {
     const { game, moved, started, ended, voided, takeback, visibilityChanged } = result;
     if (visibilityChanged) publicCache.invalidateLiveVisibility();
@@ -126,7 +123,7 @@ export function createArena(config) {
   const queue = realtime.bind(auth, games);
   const analysis = createAnalysisService(config, telemetry);
   const challenges = createChallenges(games, realtime.notifyUser);
-  app.use('/api/v1', arenaRoutes({ auth, games, analysis, challenges, realtime, config, publicCache }));
+  app.use('/api/v1', arenaRoutes({ auth, games, analysis, challenges, realtime, config, publicCache, rateLimits }));
   if (serveFrontend) {
     app.get(/.*/, (req, res, next) => {
       if (reservedPaths.test(req.path) || extname(req.path) || !req.accepts('html')) return next();
@@ -157,6 +154,7 @@ export function createArena(config) {
     ready = false;
     clearInterval(timer);
     publicCache.close();
+    rateLimits.close();
     closing = (async () => {
       await realtime.io.close();
       await Promise.all([matching, deadlines.close(), realtime.drain(), analysis.drain()]);

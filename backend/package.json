@@ -12,7 +12,7 @@
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
     "admin:provision": "node --env-file-if-exists=.env scripts/provision-admin.js",
     "test": "node --test",
-    "test:integration": "node --env-file-if-exists=.env --test integration/arena.js"
+    "test:integration": "node --env-file-if-exists=.env --test integration/*.js"
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",

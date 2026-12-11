@@ -11,7 +11,7 @@ Node.js 22+, Express, Socket.IO, MongoDB, chess.js, and a server-side Stockfish 
 
 Choose a demo account on the sign-in screen. The API uses its server-side `DEMO_PASSWORD` to verify the seeded account. Rerun the seed when setting up an existing demo database or rotating the password, then restart the backend with the same value. Seeding keeps each demo player's games and ratings and revokes their stored sessions when their password changes.
 
-Run `npm test` for chess, clock, rating, and Stockfish tests. Set `TEST_MONGO_URI` to a replica set URI with a database name ending in `_test`, then run `npm run test:integration` for live HTTP and Socket.IO tests. The integration suite creates and drops a uniquely named test database.
+Run `npm test` for chess, clocks, ratings, Stockfish, and local rate-limit tests. Set `TEST_MONGO_URI` to a replica set URI with a database name ending in `_test`, then run `npm run test:integration` for live HTTP and Socket.IO tests. The suite creates and drops a uniquely named test database. Set `TEST_VALKEY_URL` to a disposable local Valkey instance to verify shared quotas, timeouts, and recovery.
 
 ### Provision a moderator
 
@@ -20,6 +20,29 @@ Set `ADMIN_USERNAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in a private shell, th
 ### Public list cache
 
 Set `VALKEY_URL` to the TLS URI supplied by Aiven for Valkey. The default lobby page is cached for up to five seconds, and the first unfiltered leaderboard page for up to 30 seconds per category. Committed game changes, new registrations, and moderation invalidate the affected lists. Current viewer counts still come from Socket.IO. Concurrent misses for the same list share one MongoDB read. If Valkey is waking up or a command exceeds its 75 ms budget, the API uses MongoDB. `arena.cache_hits`, `arena.cache_misses`, and `arena.cache_unavailable` track cache use.
+
+### API rate limits
+
+Valkey refills and deducts tokens atomically using its own clock. The shared IP check runs before body parsing and session lookups. Protected routes charge a verified account after authentication. Public lobby and leaderboard reads charge the guest bucket.
+
+| Policy | Identity | Allowance |
+| --- | --- | --- |
+| All REST requests under `/api/v1` | Client IP or IPv6 /56 | 400/min, burst of 150 |
+| Guest REST requests | Client IP or IPv6 /56 | 400/min, burst of 60 |
+| Authenticated REST requests | Account | 400/min, burst of 60 |
+| Unauthenticated account operations | Client IP or IPv6 /56 | 100 per 15-minute window |
+| Password sign-in | Client IP and normalized email | 1/min, burst of 5 |
+| Recovery email and password reset | Client IP or IPv6 /56 | 8 per 15-minute window |
+| Review submission | Account | 6/min, burst of 2 |
+| Coach explanation | Account | 10/min, burst of 3 |
+
+Exhausted quotas return `429 RATE_LIMITED` with `Retry-After` in seconds. Repeated recovery email requests within 60 seconds receive the same `202` as the initial request. The coach makes up to two external calls at once per process and uses its Stockfish explanation when both slots are busy. Review status reads use the normal REST limits.
+
+Use `TRUST_PROXY` only for the known proxy path. If environments share Valkey, give each a distinct `RATE_LIMIT_NAMESPACE`. The first `CLIENT_URL` origin is the default. A stable namespace and signing secret preserve quotas across app restarts. Set the Valkey eviction policy to `noeviction` so memory pressure surfaces as a write failure. [Express proxy configuration](https://expressjs.com/en/guide/behind-proxies/) · [Aiven memory settings](https://aiven.io/docs/products/valkey/concepts/memory-usage)
+
+If configured Valkey is unavailable, bounded local quotas keep REST working with smaller bursts. Recovery email temporarily returns `503` with `Retry-After`, and coaching uses the Stockfish explanation. Saved recovery codes still work. Without `VALKEY_URL`, the app uses local quotas for development. Health probes, static assets, and Socket.IO event handling are outside the REST quotas.
+
+Grafana receives `arena.rate_limit_denied_<policy>`, `arena.rate_limit_fallback`, `arena.rate_limit_valkey_errors`, `arena.rate_limit_valkey_timeouts`, and `arena.rate_limit_valkey_latency`. Railway request traces include the Valkey script calls.
 
 ### Production browser assets
 

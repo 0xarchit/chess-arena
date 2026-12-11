@@ -38,6 +38,7 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
     MONGO_URI: uri.href, JWT_SECRET: 'integration-test-secret-with-32-characters', ABORT_WINDOW_MS: '3000', ANALYSIS_DEPTH: '5',
     DEMO_PASSWORD: randomUUID(),
     MAILEROO_API_KEY: randomUUID(), MAILEROO_SENDER: 'no-reply@example.test',
+    VALKEY_URL: process.env.TEST_VALKEY_URL, RATE_LIMIT_NAMESPACE: randomUUID(), TRUST_PROXY: '1',
   });
   await connectDb(config.MONGO_URI);
   const arena = createArena(config);
@@ -62,13 +63,15 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   for (const path of ['/games/live', '/games/live?limit=5', '/leaderboard?limit=10']) {
     const response = await fetch(base + path);
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get('x-arena-cache'), 'BYPASS');
+    const cache = response.headers.get('x-arena-cache');
+    if (config.VALKEY_URL && !path.includes('limit=5')) assert.ok(['MISS', 'UNAVAILABLE'].includes(cache));
+    else assert.equal(cache, 'BYPASS');
     assert.equal((await response.json()).success, true);
   }
-  async function request(path, { method = 'GET', body, token } = {}) {
+  async function request(path, { method = 'GET', body, token, headers = {} } = {}) {
     const response = await fetch(base + path, {
       method,
-      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = response.headers.get('content-type')?.includes('json') ? await response.json() : await response.text();
@@ -618,4 +621,34 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await request('/auth/me', { token: accessToken })).status, 401);
   assert.match((await request(`/games/${game.id}/pgn`, { token: opponent.accessToken })).body, /\[White "Deleted player"\]/);
   assert.deepEqual(await Rating.findOne({ gameId: game.id, userId: opponent.user.id }).lean(), opponentRating);
+
+  const independent = await register('independent_account');
+  const limitGame = await arena.games.create({
+    first: opponent.user.id, second: independent.user.id, colour: 'w', label: '3+2', mode: 'CHALLENGE', rated: false,
+  });
+  const activeWhite = await connect(opponent.accessToken);
+  const activeBlack = await connect(independent.accessToken);
+  const play = (socket, uci, moveNo) => emit(socket, 'game:move', { gameId: limitGame.id, uci, moveNo });
+  assert.equal((await emit(activeWhite, 'game:join', { gameId: limitGame.id })).success, true);
+  assert.equal((await emit(activeBlack, 'game:join', { gameId: limitGame.id })).success, true);
+  assert.equal((await play(activeWhite, 'e2e4', 1)).success, true);
+  assert.equal((await play(activeBlack, 'e7e5', 2)).success, true);
+
+  const proxyHeaders = { 'X-Forwarded-For': '192.0.2.10' };
+  async function exhaustAccount(token) {
+    const headers = { ...proxyHeaders, Authorization: `Bearer ${token}` };
+    for (let batch = 0; batch < 10; batch++) {
+      const responses = await Promise.all(Array.from({ length: 10 }, () => fetch(base + '/auth/me', { headers })));
+      const limited = responses.find(response => response.status === 429);
+      await Promise.all(responses.filter(response => response !== limited).map(response => response.body.cancel()));
+      if (limited) return limited;
+    }
+    assert.fail('Expected the account quota to reject a burst');
+  }
+  const limited = await exhaustAccount(opponent.accessToken);
+  assert.equal((await limited.json()).error.code, 'RATE_LIMITED');
+  assert.ok(Number(limited.headers.get('Retry-After')) > 0);
+  assert.equal((await request('/auth/me', { token: independent.accessToken, headers: proxyHeaders })).status, 200);
+  assert.equal((await health('/readyz')).status, 200);
+  assert.equal((await play(activeWhite, 'g1f3', 3)).success, true);
 });

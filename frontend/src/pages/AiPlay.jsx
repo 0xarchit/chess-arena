@@ -389,8 +389,8 @@ function ActiveAiGame({ id, userId, onNewGame }) {
         if (stale) return
         if (finished(latest) || latest.deadlineAt !== deadline) applySnapshot(latest)
         else timer = window.setTimeout(refreshAfterClock, 500)
-      } catch {
-        if (!stale) timer = window.setTimeout(refreshAfterClock, 2500)
+      } catch (error) {
+        if (!stale) timer = window.setTimeout(refreshAfterClock, Math.max(2500, error.retryAfterMs ?? 0))
       }
     }
     timer = window.setTimeout(refreshAfterClock, Math.max(250, Date.parse(deadline) - currentServerTime + 300))

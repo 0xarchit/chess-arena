@@ -5,6 +5,7 @@ import { USE_MOCK } from '../api/client.js'
 import { useToast } from './Toast.jsx'
 import { LoadingState } from './States.jsx'
 import { challengesApi } from '../api/endpoints.js'
+import { pollWhileVisible } from '../hooks/visiblePolling.js'
 import '../styles/career.css'
 
 const TIME_CONTROLS = [['1+0', 'Bullet'], ['3+2', 'Blitz'], ['5+0', 'Blitz'], ['10+0', 'Rapid']]
@@ -29,28 +30,31 @@ export default function ChallengeCard({ opponent, onCreated }) {
 
   useEffect(() => {
     if (!invite || USE_MOCK || closed) return
-    let active = true
-    let checking = false
-    async function check() {
-      if (checking) return
+    return pollWhileVisible(async signal => {
       if (invite.expiresAt && Date.now() >= +new Date(invite.expiresAt)) {
         setStatus('expired')
-        return
+        return false
       }
-      checking = true
       try {
-        const challenge = await challengesApi.inspect(invite.token)
-        if (active && challenge.gameId) navigate(`/game/${challenge.gameId}`)
+        const challenge = await challengesApi.inspect(invite.token, { signal })
+        if (!signal.aborted && challenge.gameId) {
+          navigate(`/game/${challenge.gameId}`)
+          return false
+        }
       } catch (error) {
-        if (active && ['CHALLENGE_EXPIRED', 'NOT_FOUND'].includes(error.code)) setStatus('expired')
-        if (active && error.code === 'CHALLENGE_CLOSED') setStatus('closed')
-      } finally {
-        checking = false
+        if (signal.aborted) return false
+        if (['CHALLENGE_EXPIRED', 'NOT_FOUND'].includes(error.code)) {
+          setStatus('expired')
+          return false
+        }
+        if (error.code === 'CHALLENGE_CLOSED') {
+          setStatus('closed')
+          return false
+        }
+        if (error.retryAfterMs) return error.retryAfterMs
       }
-    }
-    const timer = window.setInterval(check, 2500)
-    void check()
-    return () => { active = false; window.clearInterval(timer) }
+      return true
+    }, 2500)
   }, [invite, navigate, closed])
 
   async function createChallenge() {

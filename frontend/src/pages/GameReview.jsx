@@ -39,15 +39,18 @@ function useReviewAnalysis(id, enabled, revision) {
     setError('')
 
     async function read(signal) {
+      let readingStatus = false
       try {
         let result
         if (initial && revision > 0) {
           result = await reviewApi.startAnalysis(id, signal)
         } else {
           try {
+            readingStatus = true
             result = await reviewApi.analysis(id, signal)
           } catch (error) {
             if (!initial || error.status !== 404 || signal.aborted) throw error
+            readingStatus = false
             result = await reviewApi.startAnalysis(id, signal)
           }
         }
@@ -56,6 +59,7 @@ function useReviewAnalysis(id, enabled, revision) {
         setReview(result)
         return ['QUEUED', 'RUNNING'].includes(result.status)
       } catch (error) {
+        if (readingStatus && error.retryAfterMs) return error.retryAfterMs
         if (!signal.aborted) setError(error.message)
         return false
       }
