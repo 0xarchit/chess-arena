@@ -46,7 +46,8 @@ jobs:
         run: |
           docker run -d --name arena-mongo --network host mongo:8.0 \
             --replSet rs0 --bind_ip 127.0.0.1
-          timeout 60 bash -c 'until docker exec arena-mongo mongosh --quiet --eval "db.adminCommand({ping: 1})" >/dev/null 2>&1; do sleep 2; done'
+          # Wait for mongod to listen before mongosh writes files in the data directory.
+          timeout 60 bash -c 'until (: > /dev/tcp/127.0.0.1/27017) 2>/dev/null; do sleep 2; done'
           docker exec arena-mongo mongosh --quiet --eval \
             'rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})'
           timeout 60 bash -c 'until docker exec arena-mongo mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)" >/dev/null 2>&1; do sleep 2; done'
