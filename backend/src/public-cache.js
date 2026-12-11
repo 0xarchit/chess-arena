@@ -1,5 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@redis/client';
+import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+
+const cacheTracer = trace.getTracer('chess-arena.valkey');
+
+function traceCommand(name, run) {
+  return cacheTracer.startActiveSpan(name, {
+    kind: SpanKind.CLIENT,
+    attributes: { 'db.system.name': 'redis', 'db.operation.name': name },
+  }, async span => {
+    try {
+      return await run();
+    } catch (error) {
+      span.setStatus({ code: SpanStatusCode.ERROR });
+      throw error;
+    } finally {
+      span.end();
+    }
+  });
+}
 
 export function createPublicCache(url, telemetry) {
   const namespace = `arena:public:${randomUUID()}`;
@@ -32,7 +51,7 @@ export function createPublicCache(url, telemetry) {
       let status = client ? 'UNAVAILABLE' : 'BYPASS';
       if (cache) {
         try {
-          const value = await cache.get(key);
+          const value = await traceCommand('GET', () => cache.get(key));
           if (value !== null) {
             const data = JSON.parse(value);
             telemetry.count('cache_hits');
@@ -48,7 +67,8 @@ export function createPublicCache(url, telemetry) {
       const data = await load();
       if (readyClient()) {
         // An older key can expire on its own after a concurrent invalidation.
-        void client.set(key, JSON.stringify(data), { expiration: { type: 'EX', value: seconds } })
+        const value = JSON.stringify(data);
+        void traceCommand('SET', () => client.set(key, value, { expiration: { type: 'EX', value: seconds } }))
           .catch(() => { retryAt = Date.now() + 5000; telemetry.count('cache_unavailable'); });
       }
       return { data, status };

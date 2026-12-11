@@ -27,7 +27,13 @@ The backend serves JavaScript, stylesheets, fonts, images, and the versioned Sto
 
 ### Grafana Cloud telemetry
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the HTTPS base URL ending in `/otlp`, set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, and copy `OTEL_EXPORTER_OTLP_HEADERS` from Grafana Cloud. The backend decodes header values such as `Authorization=Basic%20…`. Use an access policy with metrics and logs write permissions. For local runs, set the variables in `backend/.env`. For hosted runs, set them in Railway. The built-in exporter also accepts `http/json`. Set `OTEL_SERVICE_NAME` to distinguish a staging environment.
+Set `ARENA_TELEMETRY_OTLP_ENDPOINT` to the HTTPS base URL ending in `/otlp`, set `ARENA_TELEMETRY_OTLP_PROTOCOL=http/protobuf`, and copy the Grafana Cloud headers to `ARENA_TELEMETRY_OTLP_HEADERS`. The backend decodes header values such as `Authorization=Basic%20…`. Use an access policy with metrics and logs write permissions. The built-in exporter also accepts `http/json`. The previous shared `OTEL_EXPORTER_OTLP_*` settings remain supported for metrics and logs while app tracing is disabled.
+
+### Railway request tracing
+
+Enable tracing for the service in the target Railway environment. If the service has an existing external collector, move its endpoint, protocol, and headers to `ARENA_TELEMETRY_OTLP_*` before removing the shared OTLP overrides. Railway supplies the trace endpoint, protocol, headers, and service identity on deploy.
+
+Set `ARENA_TRACING_ENABLED=true`, `OTEL_METRICS_EXPORTER=none`, and `OTEL_LOGS_EXPORTER=none` for the tracing SDK. The separate Grafana exporter continues to use its own configuration. After deploying the new image, request `/api/v1/leaderboard?category=blitz&limit=10` and look up the response's `x-railway-trace-id` in Railway. Use a cold cache to check MongoDB and a warm cache to check Valkey. [Railway Node.js tracing guide](https://docs.railway.com/observability/tracing/nodejs)
 
 ### Backups and restore
 
