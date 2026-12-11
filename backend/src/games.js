@@ -15,13 +15,32 @@ const notActive = () => new ArenaError(409, 'GAME_NOT_ACTIVE', 'The game is wait
 const illegal = () => new ArenaError(400, 'ILLEGAL_MOVE', 'That move is illegal.');
 export const conflict = message => new ArenaError(409, 'CONFLICT', message);
 export const claimDelayMs = 60000;
+export const publicGameFilter = Object.freeze({
+  mode: { $ne: 'AI' }, 'spectatorConsent.w': true, 'spectatorConsent.b': true,
+});
+
+export function isPublicGame(game) {
+  return game.mode !== 'AI' && game.spectatorConsent?.w === true && game.spectatorConsent?.b === true;
+}
+
+export function gameVisibility(game, userId) {
+  const side = game.mode !== 'AI' && sideOf(game, userId);
+  return {
+    public: isPublicGame(game),
+    ...(side && {
+      optedIn: game.spectatorConsent?.[side] === true,
+      opponentOptedIn: game.spectatorConsent?.[opposite(side)] === true,
+      revision: game.spectatorConsent?.revision ?? 0,
+    }),
+  };
+}
 
 function moveUci({ uci, promotion }) {
   if (uci[4] && promotion && uci[4] !== promotion) throw illegal();
   return uci.length === 4 && promotion ? uci + promotion : uci;
 }
 
-export function createGameService(config, publish, trackDeadline = () => {}, onCreate = () => {}) {
+export function createGameService(config, publish, trackDeadline = () => {}) {
   const locks = new Map();
 
   function serial(gameId, task) {
@@ -59,7 +78,6 @@ export function createGameService(config, publish, trackDeadline = () => {}, onC
 
   function trackCreated(game) {
     trackDeadline(game);
-    onCreate(game);
   }
 
   async function finish(game, ending, now, session) {
@@ -107,6 +125,18 @@ export function createGameService(config, publish, trackDeadline = () => {}, onC
     const side = sideOf(game, userId);
     if (!side || game.mode === 'AI') throw forbidden();
     return side;
+  }
+
+  function setSpectatorConsent(gameId, userId, allowed) {
+    return change(gameId, async (game, session) => {
+      const side = requireMember(game, userId);
+      if (Boolean(game.spectatorConsent?.[side]) === allowed) return { game };
+      const wasPublic = isPublicGame(game);
+      game.set(`spectatorConsent.${side}`, allowed);
+      game.set('spectatorConsent.revision', (game.spectatorConsent?.revision ?? 0) + 1);
+      await game.save({ session });
+      return { game, changed: true, consentChanged: true, visibilityChanged: wasPublic !== isPublicGame(game) };
+    });
   }
 
   async function join(gameId, userId, afterJoin) {
@@ -305,7 +335,7 @@ export function createGameService(config, publish, trackDeadline = () => {}, onC
     return change(gameId, async (game, session, now) => (await expireIfDue(game, session, now)) ?? { game });
   }
 
-  return { create, load, withCurrentGame, join, disconnect, move, action, takeback, requestRematch,
+  return { create, load, withCurrentGame, join, disconnect, move, action, takeback, requestRematch, setSpectatorConsent,
     voidGame, expire, loadDeadlines, trackDeadline, trackCreated, requireMember };
 }
 
@@ -324,17 +354,18 @@ export function playerView(players, id, category) {
 
 export function gameView(game, players, viewerId, now = Date.now()) {
   const category = game.timeControl.category;
+  const side = sideOf(game, viewerId);
   return {
     id: game.id ?? String(game._id), white: playerView(players, game.white, category), black: playerView(players, game.black, category),
-    colour: sideOf(game, viewerId), timeControl: game.timeControl,
+    colour: side, timeControl: game.timeControl, visibility: gameVisibility(game, viewerId),
     mode: game.mode, rated: game.rated, aiLevel: game.aiLevel, status: game.status,
     initialFen: game.initialFen, fen: game.fen, turn: game.turn, moves: game.moves,
     moveNo: game.moves.length, clocks: displayClocks(game, now), serverTs: now,
     positionRevision: game.takebacks?.length ?? 0,
-    ...(sideOf(game, viewerId) && { takebackOffer: game.takebackOffer ?? null }),
+    ...(side && { takebackOffer: game.takebackOffer ?? null, rematchGameId: game.rematchGameId }),
     deadlineAt: game.deadlineAt, clockRunning: game.status === 'ACTIVE' && Boolean(game.clocks.lastMoveAt),
     result: game.result, reason: game.endReason, ratingBefore: game.ratingBefore, ratingDelta: game.ratingDelta,
-    drawOffer: game.drawOffer, rematchGameId: game.rematchGameId, chatDisabled: game.chatDisabled,
+    drawOffer: game.drawOffer, chatDisabled: game.chatDisabled,
     createdAt: game.createdAt, endedAt: game.endedAt,
   };
 }

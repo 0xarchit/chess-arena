@@ -5,6 +5,7 @@ export function createPublicCache(url, telemetry) {
   const namespace = `arena:public:${randomUUID()}`;
   const revisions = { live: 0, leaderboard: 0 };
   const pending = new Map();
+  let liveVisibilityRevision = 0;
   let retryAt = 0;
   let closed = false;
   const client = url ? createClient({
@@ -59,6 +60,11 @@ export function createPublicCache(url, telemetry) {
   return {
     read,
     invalidate(list) { revisions[list]++; },
+    get liveVisibilityRevision() { return liveVisibilityRevision; },
+    invalidateLiveVisibility() {
+      liveVisibilityRevision++;
+      revisions.live++;
+    },
     close() {
       closed = true;
       if (client?.isOpen) client.destroy();

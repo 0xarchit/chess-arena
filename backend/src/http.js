@@ -7,7 +7,7 @@ export class ArenaError extends Error {
   }
 }
 
-export const objectId = z.string().regex(/^[a-f\d]{24}$/i);
+export const objectId = z.string().regex(/^[a-f\d]{24}$/i).transform(id => id.toLowerCase());
 export const category = z.enum(['bullet', 'blitz', 'rapid']);
 export const timeControl = z.enum(['1+0', '3+2', '5+0', '10+0']);
 export const colour = z.enum(['w', 'b', 'random']);

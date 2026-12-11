@@ -64,6 +64,10 @@ export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
     next();
   }
 
+  function optional(req, res, next) {
+    return req.headers.authorization === undefined ? next() : required(req, res, next);
+  }
+
   function restrict(role) {
     return [required, (req, res, next) => {
       if (req.auth.user.role !== role) throw forbidden();
@@ -162,5 +166,5 @@ export function createAuth(config, revokeSockets, publicCache, disconnectUser) {
   });
   const player = restrict('PLAYER');
   addAccountRoutes(routes, { config, required, player, disconnectUser, publicCache, email, password, hashToken });
-  return { routes, identify, required, player, admin: restrict('ADMIN') };
+  return { routes, identify, required, optional, player, admin: restrict('ADMIN') };
 }

@@ -57,6 +57,11 @@ const game = new Schema({
   takebacks: [{ _id: false, move, requestedBy: String, at: Date }],
   rematch: { type: [String], default: [] },
   rematchGameId: String,
+  spectatorConsent: {
+    w: { type: Boolean, default: false },
+    b: { type: Boolean, default: false },
+    revision: { type: Number, default: 0 },
+  },
   chatDisabled: { type: Boolean, default: false },
   chatMutedBy: {
     w: { type: Boolean, default: false },
@@ -67,6 +72,9 @@ const game = new Schema({
   ratingDelta: { w: Number, b: Number },
 }, { ...timestamps, optimisticConcurrency: true });
 game.index({ status: 1, deadlineAt: 1 });
+game.index({ status: 1, deadlineAt: 1, createdAt: -1 }, {
+  partialFilterExpression: { 'spectatorConsent.w': true, 'spectatorConsent.b': true },
+});
 game.index({ white: 1, createdAt: -1 });
 game.index({ black: 1, createdAt: -1 });
 
