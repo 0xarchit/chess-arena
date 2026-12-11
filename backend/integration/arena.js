@@ -499,7 +499,8 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const timedAiId = timedAi.body.data.id;
   const otherPlayer = await connect(bob.accessToken);
   assert.equal((await emit(otherPlayer, 'game:join', { gameId: timedAiId })).error.code, 'FORBIDDEN');
-  assert.equal((await emit(spectator, 'watch:join', { gameId: timedAiId })).error.code, 'NOT_FOUND');
+  const aiViewer = await connect();
+  assert.equal((await emit(aiViewer, 'watch:join', { gameId: timedAiId })).error.code, 'NOT_FOUND');
   assert.equal((await request(`/games/${timedAiId}`, { token: admin.accessToken })).status, 404);
   assert.equal((await request(`/games/${timedAiId}`, { token })).status, 200);
   assert.equal((await consent(timedAiId, token, true)).status, 403);
