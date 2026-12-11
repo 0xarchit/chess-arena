@@ -1,0 +1,55 @@
+.chess-loading {
+  display: grid;
+  place-items: center;
+  min-block-size: 6.5rem;
+  padding: 0.75rem;
+  --loader-size: 3.75rem;
+}
+
+.chess-loading-inline {
+  display: inline-grid;
+  min-block-size: 0;
+  padding: 0;
+  vertical-align: middle;
+  --loader-size: 1.6rem;
+}
+
+.chess-loading-board {
+  position: relative;
+  display: block;
+  inline-size: var(--loader-size);
+  aspect-ratio: 1;
+  border-radius: 0.375rem;
+  background: repeating-conic-gradient(from 90deg, #a18f66 0% 25%, #524838 0% 50%) 0 0 / 66.667% 66.667%;
+  box-shadow: 0 0 0 1px var(--border-soft), inset 0 0 0 1px #211b1675;
+}
+
+.chess-loading-knight {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  inline-size: 33.333%;
+  aspect-ratio: 1;
+  transform: translate(0, 200%);
+}
+
+.chess-loading-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chess-loading-knight { animation: chess-loader-hop 1.8s ease-in-out infinite; }
+}
+
+@keyframes chess-loader-hop {
+  0%, 12%, 100% { transform: translate(0, 200%); }
+  28% { transform: translate(50%, 40%) rotate(-12deg); }
+  44%, 60% { transform: translate(100%, 0); }
+  76% { transform: translate(50%, 40%) rotate(9deg); }
+  92% { transform: translate(0, 200%); }
+}

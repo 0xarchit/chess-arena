@@ -4,6 +4,7 @@ import { ArrowRight, Eye, EyeOff, ShieldCheck, UserRound } from 'lucide-react'
 import { useSession } from '../auth/SessionContext.jsx'
 import { USE_MOCK } from '../api/client.js'
 import ArenaAuth from '../components/ArenaAuth.jsx'
+import { LoadingState } from '../components/States.jsx'
 
 const demoPlayers = [
   { name: 'Riya', username: 'riya' },
@@ -102,7 +103,7 @@ export default function Login({ admin = false }) {
           {fieldErrors.password && <span id="login-password-error" className="error">{fieldErrors.password}</span>}
         </div>
         <button className="btn primary block" disabled={pending} type="submit">
-          {pending ? 'Signing in…' : 'Sign in'} <ArrowRight aria-hidden="true" />
+          Sign in {pending ? <LoadingState label="Signing in…" inline /> : <ArrowRight aria-hidden="true" />}
         </button>
       </form>
       {(!admin || !USE_MOCK) && <fieldset className="arena-auth-demo" disabled={pending}>

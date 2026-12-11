@@ -9,6 +9,10 @@ function comparePosition(next, current) {
   return (next.positionRevision ?? 0) - (current.positionRevision ?? 0) || next.moveNo - current.moveNo
 }
 
+export function latestVisibility(current, next) {
+  return (next?.revision ?? 0) < (current?.revision ?? 0) ? current : next
+}
+
 export default function useLiveRoom(gameId, token, spectator = false, onRematch) {
   const relay = useRef(onRematch)
   relay.current = onRematch
@@ -84,7 +88,10 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
         await send(socket, spectator ? 'watch:join' : 'game:join', { gameId })
         if (epoch === joinEpoch && socket.connected && stateRef.current) update({ connection: 'connected' })
       } catch (err) {
-        if (epoch === joinEpoch) update({ error: err.message, connection: 'offline' })
+        if (epoch === joinEpoch) {
+          if (spectator && err.code === 'NOT_FOUND') receive(null)
+          update({ error: err.message, connection: 'offline' })
+        }
       } finally {
         if (epoch === joinEpoch) {
           joining = false
@@ -111,7 +118,8 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
       cancelPremove()
       const positionChanged = latest?.fen !== value.fen || latest?.positionRevision !== value.positionRevision
       const snapshotVersion = (latest?.snapshotVersion ?? 0) + Number(positionChanged)
-      receive({ ...latest, ...value, snapshotVersion, drawOffer: value.drawOffer ?? null, receivedAt: Date.now() })
+      receive({ ...latest, ...value, visibility: latestVisibility(latest?.visibility, value.visibility),
+        snapshotVersion, drawOffer: value.drawOffer ?? null, receivedAt: Date.now() })
       update({ connection: 'connected', error: '' })
     })
 
@@ -151,6 +159,16 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
     function patchGame(value, patch) {
       if (isGame(value) && stateRef.current) receive({ ...stateRef.current, ...patch })
     }
+    socket.on('game:visibility', ({ gameId: changedId, ...visibility }) => {
+      if (changedId === gameId && stateRef.current) updateVisibility(visibility)
+    })
+    socket.on('watch:revoked', value => {
+      if (!spectator || !isGame(value)) return
+      joinEpoch++
+      joining = false
+      receive(null)
+      update({ connection: 'offline', error: 'This game is now private.' })
+    })
     socket.on('watch:viewers', value => patchGame(value, { viewers: value.viewers }))
     socket.on('opponent:status', value => patchGame(value, {
       opponentConnected: value.connected,
@@ -191,6 +209,14 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
     }
   }, [attempt, gameId, spectator, token])
 
+  function updateVisibility(visibility) {
+    const game = stateRef.current
+    if (!game || latestVisibility(game.visibility, visibility) !== visibility) return
+    const state = { ...game, visibility }
+    stateRef.current = state
+    setRoom(current => ({ ...current, state }))
+  }
+
   async function command(event, payload = {}) {
     if (busy.current) return false
     busy.current = true
@@ -224,7 +250,7 @@ export default function useLiveRoom(gameId, token, spectator = false, onRematch)
   }
 
   return {
-    ...room, command, queuedMove, queuePremove, cancelPremove,
+    ...room, command, queuedMove, queuePremove, cancelPremove, updateVisibility,
     move: (uci, promotion) => command('game:move', {
       uci, promotion,
       moveNo: (stateRef.current?.moveNo ?? 0) + 1,

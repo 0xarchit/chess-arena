@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Chess } from 'chess.js'
 import ChessBoard from './ChessBoard.jsx'
 import ChessPiece from './ChessPiece.jsx'
+import { LoadingState } from './States.jsx'
 import { playChessSound } from '../hooks/chessSounds.js'
 import styles from './LiveMatch.module.css'
 
@@ -107,5 +108,6 @@ export function BoardTable({ game, position, settings, canMove = false, pending,
 
 export function Connection({ connection }) {
   const label = { connecting: 'Connecting', syncing: 'Syncing game', connected: 'Connected', offline: 'Disconnected' }[connection]
+  if (connection === 'connecting' || connection === 'syncing') return <LoadingState label={label} inline />
   return <span className={styles.connection} data-state={connection} role="status">{label}</span>
 }

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDownRight, Award, Crown, Timer, Zap } from 'lucide-react'
 import { leaderboardApi } from '../api/endpoints.js'
 import { useSession } from '../auth/SessionContext.jsx'
 import { PlayerAvatar } from '../components/ArenaIdentity.jsx'
 import { FetchState, EmptyState } from '../components/States.jsx'
-import { SkeletonTable } from '../components/Skeleton.jsx'
+import useTask3Resource from '../hooks/useTask3Resource.js'
 import '../styles/career.css'
 
 const CATEGORIES = [{ id: 'bullet', icon: Zap }, { id: 'blitz', icon: Award }, { id: 'rapid', icon: Timer }]
@@ -33,25 +33,8 @@ export default function Leaderboard() {
   const { user } = useSession()
   const [category, setCategory] = useState('blitz')
   const [page, setPage] = useState(1)
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    try {
-      setData(await leaderboardApi.list(category, page))
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
-  }, [category, page])
-
-  useEffect(() => {
-    load()
-  }, [load])
+  const load = useCallback(opts => leaderboardApi.list(category, page, 10, opts), [category, page])
+  const { data, loading, refreshing, error, refresh } = useTask3Resource(load)
 
   return (
     <div className="career-page">
@@ -75,9 +58,10 @@ export default function Leaderboard() {
 
         <FetchState
           loading={loading}
+          refreshing={refreshing}
+          label="Loading leaderboard…"
           error={error}
-          onRetry={load}
-          skeleton={<SkeletonTable rows={8} cols={3} />}
+          onRetry={refresh}
           empty={data && data.items.length === 0 ? <EmptyState title="No players ranked yet" /> : null}
         >
           {data && (

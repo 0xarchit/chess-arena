@@ -8,7 +8,7 @@ import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import mongoose from 'mongoose';
 import { createAuth } from './auth.js';
-import { createGameService } from './games.js';
+import { createGameService, isPublicGame } from './games.js';
 import { createAnalysisService } from './analysis.js';
 import { createChallenges } from './matchmaking.js';
 import { createRealtime } from './realtime.js';
@@ -112,15 +112,14 @@ export function createArena(config) {
   const realtime = createRealtime(server, config, () => ready, telemetry.observe);
   const auth = createAuth(config, realtime.disconnectSession, publicCache, realtime.disconnectUser);
   const games = createGameService(config, result => {
-    const { game, moved, started, ended, voided, takeback } = result;
-    if (game.mode !== 'AI' && (moved || started || ended || voided || takeback?.type === 'accept')) {
+    const { game, moved, started, ended, voided, takeback, visibilityChanged } = result;
+    if (visibilityChanged) publicCache.invalidateLiveVisibility();
+    else if (isPublicGame(game) && (moved || started || ended || voided || takeback?.type === 'accept')) {
       publicCache.invalidate('live');
     }
     if (game.rated && (ended || voided)) publicCache.invalidate('leaderboard');
     return realtime.publish(result);
-  }, game => deadlines.track(game), game => {
-    if (game.mode !== 'AI') publicCache.invalidate('live');
-  });
+  }, game => deadlines.track(game));
   const deadlines = createDeadlineScheduler({
     load: games.loadDeadlines, expire: games.expire, observe: telemetry.observe, failure: telemetry.failure,
   });

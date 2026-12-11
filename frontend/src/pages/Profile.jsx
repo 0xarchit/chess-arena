@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Activity, Download, Sparkles, Timer, Trophy, Zap } from 'lucide-react'
 import { usersApi, gamesApi } from '../api/endpoints.js'
+import { useSession } from '../auth/SessionContext.jsx'
 import { PlayerAvatar } from '../components/ArenaIdentity.jsx'
-import { EmptyState, ErrorState } from '../components/States.jsx'
-import { SkeletonTable } from '../components/Skeleton.jsx'
+import { EmptyState, ErrorState, LoadingState } from '../components/States.jsx'
 import { useToast } from '../components/Toast.jsx'
+import useTask3Resource from '../hooks/useTask3Resource.js'
 import '../styles/career.css'
 
 const CATEGORIES = [
@@ -66,36 +67,23 @@ function RatingChart({ points, label }) {
 
 export default function Profile() {
   const { username } = useParams()
+  const { user } = useSession()
+  return <PlayerProfile key={`${username}:${user?.id ?? ''}`} username={username} viewerId={user?.id} />
+}
+
+function PlayerProfile({ username, viewerId }) {
   const toast = useToast()
-  const [profile, setProfile] = useState(null)
-  const [games, setGames] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [category, setCategory] = useState('all')
   const [page, setPage] = useState(1)
-  const [totalPages, setTotalPages] = useState(1)
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const [p, g] = await Promise.all([
-        usersApi.profile(username),
-        usersApi.games(username, { page, category: category === 'all' ? undefined : category }),
-      ])
-      setProfile(p)
-      setGames(g.items)
-      setTotalPages(g.totalPages)
-    } catch (err) {
-      setError(err.code === 'NOT_FOUND' ? `No player named "${username}".` : err.message)
-    } finally {
-      setLoading(false)
-    }
-  }, [username, page, category])
-
-  useEffect(() => {
-    load()
-  }, [load])
+  const loadProfile = useCallback(opts => usersApi.profile(username, opts), [username])
+  const loadGames = useCallback(opts => usersApi.games(username, {
+    ...opts, page, category: category === 'all' ? undefined : category,
+  }), [username, page, category])
+  const profileResource = useTask3Resource(loadProfile)
+  const historyResource = useTask3Resource(loadGames)
+  const profile = profileResource.data
+  const games = historyResource.data?.items ?? []
+  const totalPages = historyResource.data?.totalPages ?? 1
 
   async function downloadPgn(gameId) {
     try {
@@ -113,17 +101,10 @@ export default function Profile() {
     }
   }
 
-  if (loading || error || !profile) {
-    if (loading) return <SkeletonTable rows={6} cols={7} />
-    if (error) {
-      return (
-        <div className="page-center">
-          <ErrorState title="Profile unavailable" message={error} onRetry={load} />
-        </div>
-      )
-    }
-    return null
-  }
+  if (profileResource.error) return <div className="page-center">
+    <ErrorState title="Profile unavailable" message={profileResource.error} onRetry={profileResource.refresh} />
+  </div>
+  if (!profile) return <LoadingState label="Loading player profile…" />
 
   const stats = profile.stats
   const total = stats.wins + stats.losses + stats.draws
@@ -188,7 +169,9 @@ export default function Profile() {
           </div>
         </div>
 
-        {games.length === 0 ? (
+        {historyResource.loading && <LoadingState label="Loading game history…" />}
+        {historyResource.error && <ErrorState title="Game history unavailable" message={historyResource.error} onRetry={historyResource.refresh} />}
+        {historyResource.data && (games.length === 0 ? (
           <EmptyState title="No games in this category yet" hint="Finished games appear here." />
         ) : (
           <div className="table-wrap">
@@ -227,6 +210,9 @@ export default function Profile() {
                       <td style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>{g.endReason}</td>
                       <td>
                         {g.status !== 'ABORTED' && <><Link to={`/review/${g.id}`}>Review</Link>{' · '}</>}
+                        {g.status === 'ABORTED' && g.mode !== 'AI' && viewerId === profile.id && (
+                          <><Link to={`/game/${g.id}`}>Game room</Link>{' · '}</>
+                        )}
                         <button
                           className="btn ghost career-download" type="button"
                           onClick={() => downloadPgn(g.id)}
@@ -241,9 +227,9 @@ export default function Profile() {
               </tbody>
             </table>
           </div>
-        )}
+        ))}
 
-        <div className="pager">
+        {historyResource.data && <div className="pager">
           <button className="btn" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} type="button">
             ← Prev
           </button>
@@ -251,7 +237,7 @@ export default function Profile() {
           <button className="btn" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} type="button">
             Next →
           </button>
-        </div>
+        </div>}
       </section>
     </div>
   )

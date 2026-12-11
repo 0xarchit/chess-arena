@@ -192,6 +192,10 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await emit(b, 'queue:join', { timeControl: '3+2' })).success, true);
   const match = await aMatch;
   const gameId = match.gameId;
+  const gamePath = `/games/${gameId}`;
+  const consent = (id, token, allowed) => request(`/games/${id}/visibility`, {
+    method: 'PATCH', token, body: { allowed },
+  });
   assert.notEqual(match.colour, (await bMatch).colour);
   await emit(a, 'game:join', { gameId });
   const activated = event(a, 'game:state', state => state.id === gameId && state.status === 'ACTIVE');
@@ -200,6 +204,34 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await request('/games/active')).status, 401);
   const active = await request('/games/active?mode=MATCHMAKING', { token: alice.accessToken });
   assert.deepEqual(active.body.data.items.map(({ id, colour }) => ({ id, colour })), [{ id: gameId, colour: match.colour }]);
+  await Game.updateOne({ _id: gameId }, { $unset: { spectatorConsent: 1 } });
+  for (const token of [undefined, outsider.accessToken]) {
+    assert.equal((await request(gamePath, { token })).status, 404);
+    assert.equal((await request(`${gamePath}/pgn`, { token })).status, 404);
+  }
+  for (const token of [alice.accessToken, bob.accessToken]) {
+    const { visibility, chat } = (await request(gamePath, { token })).body.data;
+    assert.equal(chat, undefined);
+    assert.deepEqual(visibility,
+      { public: false, optedIn: false, opponentOptedIn: false, revision: 0 });
+  }
+  assert.equal((await request(gamePath, { token: admin.accessToken })).status, 200);
+  assert.equal((await request(`${gamePath}/analysis`, { token: outsider.accessToken })).status, 404);
+  assert.equal((await request(`${gamePath}/analysis`, { method: 'POST', token: outsider.accessToken })).status, 404);
+  assert.equal((await request(`${gamePath}/summary`, { token: outsider.accessToken })).status, 404);
+  assert.equal((await request('/coach/explain', {
+    method: 'POST', token: outsider.accessToken, body: { gameId, ply: 1 },
+  })).status, 404);
+  assert.equal((await consent(gameId, outsider.accessToken, true)).status, 403);
+  assert.equal((await consent(gameId, alice.accessToken, 'true')).status, 400);
+  assert.equal((await request('/games/live')).body.data.total, 0);
+  assert.equal((await emit(spectator, 'watch:join', { gameId })).error.code, 'NOT_FOUND');
+  assert.equal((await consent(gameId, alice.accessToken, true)).body.data.public, false);
+  assert.equal((await request(`/games/${gameId.toUpperCase()}`)).status, 404);
+  const shared = event(a, 'game:visibility', state => state.gameId === gameId && state.public);
+  assert.equal((await consent(gameId, bob.accessToken, true)).body.data.public, true);
+  assert.equal((await shared).opponentOptedIn, true);
+  assert.deepEqual((await request(gamePath)).body.data.visibility, { public: true });
   const matchingLive = await request('/games/live?search=BOB&sort=createdAt');
   assert.deepEqual(matchingLive.body.data.items.map(({ id }) => id), [gameId]);
   assert.equal((await request('/games/live?search=missing')).body.data.total, 0);
@@ -264,6 +296,18 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal(rating, 1216);
   const pgn = await request(`/games/${gameId}/pgn`);
   assert.match(pgn.body, /1\. e4/);
+  assert.equal((await request('/users/alice/games')).body.data.items[0].id, gameId);
+  assert.equal((await request('/users/alice')).body.data.ratingHistory.blitz[0].gameId, gameId);
+  const revoked = event(spectator, 'watch:revoked', state => state.gameId === gameId);
+  assert.equal((await consent(gameId, alice.accessToken, false)).body.data.public, false);
+  await revoked;
+  assert.equal((await emit(spectator, 'watch:join', { gameId })).error.code, 'NOT_FOUND');
+  assert.equal((await request('/users/alice/games')).body.data.total, 0);
+  assert.equal((await request('/users/alice/games', { token: alice.accessToken })).body.data.items[0].id, gameId);
+  assert.equal((await request('/users/alice')).body.data.ratingHistory.blitz[0].gameId, undefined);
+  assert.equal((await request('/users/alice', { token: alice.accessToken })).body.data.ratingHistory.blitz[0].gameId, gameId);
+  assert.equal((await request(`${gamePath}/pgn`)).status, 404);
+  assert.equal((await request(`${gamePath}/pgn`, { token: bob.accessToken })).status, 200);
 
   const report = await request('/reports', {
     method: 'POST', token: alice.accessToken, body: { gameId, reportedId: bob.user.id, reason: 'Suspected cheating' },
@@ -318,8 +362,15 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal(accepted.body.data.colour, 'b');
   assert.equal((await request('/challenges', { token: bob.accessToken })).body.data.total, 0);
   assert.equal((await request(challengePath, { method: 'POST', token: bob.accessToken })).body.data.gameId, challengeId);
+  const invitePath = `/challenges/${challenge.body.data.token}`;
+  assert.equal((await request(invitePath)).status, 410);
+  assert.equal((await request(invitePath, { token: outsider.accessToken })).status, 410);
+  assert.equal((await request(invitePath, { token: alice.accessToken })).body.data.gameId, challengeId);
   await emit(a, 'game:join', { gameId: challengeId });
   await emit(b, 'game:join', { gameId: challengeId });
+  assert.equal((await request(`/games/${challengeId}`)).status, 404);
+  await consent(challengeId, alice.accessToken, true);
+  await consent(challengeId, bob.accessToken, true);
   await emit(a, 'game:move', { gameId: challengeId, uci: 'd2d4', moveNo: 1 });
   const timeout = event(a, 'game:over', value => value.gameId === challengeId);
   await Game.updateOne({ _id: challengeId }, {
@@ -332,6 +383,8 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const rematched = event(a, 'match:found', value => value.rematchOf === challengeId);
   assert.ok((await emit(b, 'game:rematch', { gameId: challengeId })).success);
   const { gameId: rematchId } = await rematched;
+  assert.equal((await request(`/games/${rematchId}`)).status, 404);
+  assert.equal((await request(`/games/${challengeId}`)).body.data.rematchGameId, undefined);
   await emit(a, 'game:join', { gameId: rematchId });
   await emit(b, 'game:join', { gameId: rematchId });
   assert.ok((await emit(b, 'game:move', { gameId: rematchId, uci: 'd2d4', moveNo: 1 })).success);
@@ -346,10 +399,26 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.ok((await emit(b, 'chat:mute', { gameId: rematchId, muted: true })).success);
   const rematchTab = await connect(bob.accessToken);
   assert.ok((await emit(rematchTab, 'game:join', { gameId: rematchId })).success);
-  assert.ok((await emit(spectator, 'watch:join', { gameId: rematchId })).success);
+  const consents = await Promise.all([consent(rematchId, alice.accessToken, true), consent(rematchId, bob.accessToken, true)]);
+  assert.deepEqual(consents.map(result => result.status), [200, 200]);
+  assert.equal(consents.filter(result => result.body.data.public).length, 1);
+  const rematchViewer = await connect();
+  const watchRematch = () => emit(rematchViewer, 'watch:join', { gameId: rematchId });
+  assert.equal((await watchRematch()).success, true);
+  const liveCacheBefore = await request('/games/live');
+  assert.ok(liveCacheBefore.body.data.items.some(({ id }) => id === rematchId));
+  const revokedLive = event(rematchViewer, 'watch:revoked', state => state.gameId === rematchId);
+  const emptyAudience = event(a, 'watch:viewers', state => state.gameId === rematchId && state.viewers === 0);
+  assert.equal((await consent(rematchId.toUpperCase(), bob.accessToken, false)).body.data.public, false);
+  await Promise.all([revokedLive, emptyAudience]);
+  assert.equal((await request('/games/live')).body.data.items.some(({ id }) => id === rematchId), false);
+  assert.equal((await request('/games/live?limit=3')).body.data.items.some(({ id }) => id === rematchId), false);
+  assert.equal((await watchRematch()).error.code, 'NOT_FOUND');
+  assert.equal((await consent(rematchId, bob.accessToken, true)).body.data.public, true);
+  assert.equal((await watchRematch()).success, true);
   const restoredPosition = event(a, 'game:state', state => state.id === rematchId && state.positionRevision === 1);
   const restoredOnOtherTab = event(rematchTab, 'game:state', state => state.id === rematchId && state.positionRevision === 1);
-  const restoredForSpectator = event(spectator, 'game:state', state => state.id === rematchId && state.positionRevision === 1);
+  const restoredForSpectator = event(rematchViewer, 'game:state', state => state.id === rematchId && state.positionRevision === 1);
   assert.ok((await emit(a, 'game:takeback-accept', takebackInput)).success);
   const [reset, otherTab, watchState] = await Promise.all([restoredPosition, restoredOnOtherTab, restoredForSpectator]);
   assert.deepEqual(otherTab.clocks, reset.clocks);
@@ -400,7 +469,7 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const user = (await request('/users/alice')).body.data;
   assert.equal(user.stats.vsAI.losses, 1);
   assert.equal(user.ratings.blitz, 1200);
-  const aiHistory = await request('/users/alice/games?search=STOCKFISH');
+  const aiHistory = await request('/users/alice/games?search=STOCKFISH', { token });
   assert.deepEqual(aiHistory.body.data.items.map(({ id }) => id), [aiId]);
   assert.equal((await request('/users/alice/games?search=alice')).body.data.total, 0);
   assert.equal((await request('/users/alice/games?search=Bob&mode=CHALLENGE')).body.data.total, 2);
@@ -430,7 +499,10 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   const timedAiId = timedAi.body.data.id;
   const otherPlayer = await connect(bob.accessToken);
   assert.equal((await emit(otherPlayer, 'game:join', { gameId: timedAiId })).error.code, 'FORBIDDEN');
-  assert.equal((await emit(spectator, 'watch:join', { gameId: timedAiId })).error.code, 'FORBIDDEN');
+  assert.equal((await emit(spectator, 'watch:join', { gameId: timedAiId })).error.code, 'NOT_FOUND');
+  assert.equal((await request(`/games/${timedAiId}`, { token: admin.accessToken })).status, 404);
+  assert.equal((await request(`/games/${timedAiId}`, { token })).status, 200);
+  assert.equal((await consent(timedAiId, token, true)).status, 403);
   const aiOwner = await connect(token);
   const aiState = event(aiOwner, 'game:state', state => state.id === timedAiId);
   assert.ok((await emit(aiOwner, 'game:join', { gameId: timedAiId })).success);
@@ -543,6 +615,6 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await deleteAccount(newPassword)).status, 200);
   assert.equal((await request('/users/account_owner')).status, 404);
   assert.equal((await request('/auth/me', { token: accessToken })).status, 401);
-  assert.match((await request(`/games/${game.id}/pgn`)).body, /\[White "Deleted player"\]/);
+  assert.match((await request(`/games/${game.id}/pgn`, { token: opponent.accessToken })).body, /\[White "Deleted player"\]/);
   assert.deepEqual(await Rating.findOne({ gameId: game.id, userId: opponent.user.id }).lean(), opponentRating);
 });

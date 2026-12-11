@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { passwordError, usernameHint, usernamePattern } from '../auth/accountRules.js'
 import ArenaAuth from '../components/ArenaAuth.jsx'
+import { LoadingState } from '../components/States.jsx'
 
 export default function Signup() {
   const { signup } = useSession()
@@ -97,7 +98,7 @@ export default function Signup() {
         </div>
         {field('confirm', 'Confirm password', { type: show ? 'text' : 'password', autoComplete: 'new-password' })}
         <button className="btn primary block" disabled={pending} type="submit">
-          {pending ? 'Creating account…' : 'Create account'}
+          Create account {pending && <LoadingState label="Creating account…" inline />}
         </button>
       </form>
     </ArenaAuth>

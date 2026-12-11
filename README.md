@@ -14,7 +14,7 @@ Play rated chess online, take on Stockfish in your browser, or follow a live gam
 | --- | --- |
 | **Play online** | Choose `1+0` (bullet), `3+2` or `5+0` (blitz), or `10+0` (rapid). Rated matchmaking starts within 100 Elo and widens by 50 points every 10 seconds. Results update the rating for that time category. |
 | **Play with friends** | Add a friend, send a direct challenge, or share an invitation link. Choose the clock, colour, and whether the game is rated. Either player can remove a friendship. |
-| **Play or watch a live game** | The server validates moves, applies increments, and calls timeouts. Players can offer a draw, resign, request a rematch, and resume after reconnecting. Casual opponents can agree to a takeback. Guests can watch the board and clocks. Chat stays with the players. |
+| **Play or watch a live game** | The server validates moves, applies increments, and calls timeouts. Players can offer a draw, resign, request a rematch, and resume after reconnecting. Casual opponents can agree to a takeback. Matches start private. Both players can enable spectators in the match room or review, and either can make the game private again. Chat stays with the players. |
 | **Play Stockfish** | Choose a colour and one of eight levels. Stockfish 19 Lite searches in a Web Worker on your device. The arena saves the unrated game for review. |
 | **Study a game** | Replay moves on the board, follow the evaluation graph, compare the played move with the engine line, and see accuracy for each side. The puzzle trainer draws positions from your analysed blunders. |
 | **Track your results** | Profiles show ratings, game history, and PGN downloads. Separate leaderboards track bullet, blitz, and rapid ratings. |
@@ -425,13 +425,14 @@ erDiagram
 
 ## API documentation
 
-The REST base path is `/api/v1`. Protected requests use `Authorization: Bearer <accessToken>`. Socket.IO connects to the backend origin with the access token in `auth.token`. Guests can connect anonymously to spectate. [Hosted live-games endpoint](https://0x-chess-arena.up.railway.app/api/v1/games/live)
+The REST base path is `/api/v1`. Protected requests use `Authorization: Bearer <accessToken>`. Socket.IO connects to the backend origin with the access token in `auth.token`. Guests can connect anonymously to watch public games. Private game snapshots, PGNs, and reviews require participant or full admin access. AI games are available to their owner. [Hosted live-games endpoint](https://0x-chess-arena.up.railway.app/api/v1/games/live)
 
 | Task | Entry point |
 | --- | --- |
 | Check connectivity | `GET /health` |
 | Sign in or renew a session | `POST /api/v1/auth/login` or `POST /api/v1/auth/refresh` |
 | List live games or download a PGN | `GET /api/v1/games/live` or `GET /api/v1/games/:id/pgn` |
+| Update your spectator consent | `PATCH /api/v1/games/:id/visibility` with `{ "allowed": true }` or `{ "allowed": false }` |
 | Join matchmaking | Emit `queue:join` with `{ "timeControl": "5+0", "rated": true }`. Listen for `queue:state` and `match:found`. |
 | Request a game review | `POST /api/v1/games/:id/analysis`, then poll `GET` on the same path while the response is `202`. |
 

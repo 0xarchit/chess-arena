@@ -35,6 +35,8 @@
 .arena-dialog-head,.arena-setting{display:flex;align-items:center;gap:.7rem}
 .arena-dialog-head{justify-content:space-between;margin-bottom:.9rem}
 .arena-dialog-head h2,.arena-setting strong{margin:0}
+.arena-live-dialog{width:min(calc(100% - 2rem),44rem);max-block-size:85vh;overflow:auto;overscroll-behavior:contain}
+.arena-live-more{display:flex;justify-content:flex-end;margin-top:.65rem}
 .arena-setting{justify-content:space-between;padding:.8rem 0 1.1rem;border-top:1px solid var(--border-soft);margin-bottom:.8rem}
 .arena-setting svg{width:1.1rem;height:1.1rem;color:var(--gold)}
 .arena-setting>span{flex:1}

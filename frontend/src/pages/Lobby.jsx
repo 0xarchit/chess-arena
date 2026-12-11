@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '../auth/SessionContext.jsx'
 import { gamesApi, usersApi } from '../api/endpoints.js'
 import { ErrorState, LoadingState } from '../components/States.jsx'
-import LiveGames from '../components/LiveGames.jsx'
+import { LiveGamesPreview } from '../components/LiveGames.jsx'
 import QuickMatchButton from '../components/QuickMatchButton.jsx'
 import ActiveGames from '../components/ActiveGames.jsx'
 import ChallengeCard from '../components/ChallengeCard.jsx'
@@ -86,7 +86,7 @@ function Searching({ queue, rating }) {
       <div>
         <h3>Finding an opponent</h3>
         <p>{mode ? `${mode.title} ${mode.id}` : queue.searching} · Rated</p>
-        <p className="arena-search-status" role="status">{status}</p>
+        {queue.since === null ? <LoadingState label={status} inline /> : <p className="arena-search-status" role="status">{status}</p>}
         <dl className="arena-search-details">
           <div><dt>Your rating</dt><dd>{rating ?? '—'}</dd></div>
           <div><dt>Elapsed</dt><dd>{timeLabel(elapsed)}</dd></div>
@@ -115,7 +115,7 @@ function RecentForm({ history, name }) {
       </div>
       <div>
         <h3>Recent form</h3>
-        {history === null ? <p>Loading matches…</p> : !history.length ? <p>Completed matches will appear here.</p> : (
+        {history === null ? <LoadingState label="Loading recent matches…" inline /> : !history.length ? <p>Completed matches will appear here.</p> : (
           <ul className="arena-form-list">
             {history.map(({ id, outcome, label }) => <li key={id}><Link to={`/review/${id}`} data-outcome={outcome} aria-label={label} title={label}>{outcome}</Link></li>)}
           </ul>
@@ -130,6 +130,7 @@ export default function Lobby() {
   const queue = useMatchQueue()
   const [live, setLive] = useState(null)
   const [liveError, setLiveError] = useState('')
+  const [liveRefreshing, setLiveRefreshing] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [history, setHistory] = useState(null)
   const [communityView, setCommunityView] = useState('friends')
@@ -154,6 +155,7 @@ export default function Lobby() {
   }
 
   useEffect(() => pollWhileVisible(async signal => {
+      setLiveRefreshing(true)
       try {
         const data = await gamesApi.live(signal)
         if (!signal.aborted) {
@@ -162,6 +164,8 @@ export default function Lobby() {
         }
       } catch (error) {
         if (!signal.aborted) setLiveError(error.message)
+      } finally {
+        if (!signal.aborted) setLiveRefreshing(false)
       }
       return true
   }, 15000), [queue.ready, refresh])
@@ -189,7 +193,9 @@ export default function Lobby() {
       {user.role === 'PLAYER' && <section id="quick-pair" ref={pairing} tabIndex={-1} className="arena-lobby-section" aria-labelledby="quick-pair-title">
         <header className="arena-section-head">
           <h2 id="quick-pair-title">Quick pairing</h2>
-          <span className="arena-section-meta"><Radio size={15} />{queue.ready ? 'Rated matchmaking' : USE_MOCK ? 'Backend required' : 'Connecting to matchmaking'}</span>
+          <span className="arena-section-meta">{queue.ready || USE_MOCK
+            ? <><Radio size={15} aria-hidden="true" />{queue.ready ? 'Rated matchmaking' : 'Backend required'}</>
+            : (!queue.error && <LoadingState label="Connecting to matchmaking…" inline />)}</span>
         </header>
         {queue.error && <ErrorState title="Queue unavailable" message={queue.error} onRetry={queue.ready || USE_MOCK ? undefined : queue.retry} />}
         {queue.searching ? <Searching queue={queue} rating={user.ratings?.[MODES.find(mode => mode.id === queue.searching)?.category]} /> :
@@ -209,9 +215,9 @@ export default function Lobby() {
       <div className="arena-lobby-activity" data-many-games={(live?.items.length ?? 0) > 1}>
         <section className="arena-lobby-section arena-watch-panel" id="live-games" aria-labelledby="arena-live-title">
           <header className="arena-section-head"><h2 id="arena-live-title"><Eye /> Live games</h2>{live?.onlineCount != null && <span className="arena-section-meta"><span className="arena-presence" /> {live.onlineCount} online</span>}</header>
-          {liveError ? <ErrorState title="Live games unavailable" message={liveError} onRetry={() => setRefresh(refresh + 1)} /> :
-            live ? <LiveGames live={live.items} onFindMatch={user.role === 'PLAYER' ? findQuickMatch : undefined}
-              searching={queue.searching} /> : <LoadingState label="Loading live games…" />}
+          {liveError && <ErrorState title="Live games unavailable" message={liveError} onRetry={() => setRefresh(refresh + 1)} />}
+          {live ? <LiveGamesPreview listing={live} onFindMatch={user.role === 'PLAYER' ? findQuickMatch : undefined}
+            searching={queue.searching} refreshing={liveRefreshing} /> : (!liveError && <LoadingState label="Loading live games…" />)}
         </section>
         {user.role === 'PLAYER' && <RecentForm history={history} name={name} />}
       </div>

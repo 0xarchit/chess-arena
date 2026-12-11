@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { account, forbidden, usernameInput } from './auth.js';
 import { pgnOf, sideOf } from './chess.js';
 import { Game, Rating, Report, User } from './db.js';
-import { gameView, playerView, playerViews, snapshot } from './games.js';
+import { gameView, gameVisibility, isPublicGame, playerView, playerViews, publicGameFilter, snapshot } from './games.js';
 import { explainMove, personalPuzzles, reviewSummary, solvePuzzle } from './analysis.js';
 import { friendRoutes } from './friends.js';
 import { moderationRoutes } from './moderation.js';
@@ -15,7 +15,7 @@ const completed = ['FINISHED', 'VOIDED', 'ABORTED'];
 const invitationToken = z.string().regex(/^[\w-]{32}$/);
 const aiInput = z.object({ level: z.number().int().min(1).max(8), colour, timeControl });
 const challengeInput = z.object({ timeControl, colour, rated: z.boolean().default(false), to: usernameInput.optional() });
-const summaryFields = 'white black mode status rated timeControl result endReason ratingDelta createdAt endedAt';
+const summaryFields = 'white black mode status rated timeControl result endReason ratingDelta createdAt endedAt spectatorConsent.w spectatorConsent.b';
 const liveProjection = Object.fromEntries(`${summaryFields} fen turn`.split(' ').map(field => [field, 1]));
 
 async function findUser(username) {
@@ -40,7 +40,7 @@ function summary(game, players, viewerId) {
   const listing = {
     id: String(game._id), white: playerView(players, game.white, timeControl.category),
     black: playerView(players, game.black, timeControl.category), mode, status, rated, timeControl,
-    result, reason: endReason, createdAt, endedAt, ratingDelta,
+    result, reason: endReason, createdAt, endedAt, ratingDelta, visibility: gameVisibility(game),
   };
   if (viewerId) {
     Object.assign(listing, { colour: sideOf(game, viewerId), moveNo: game.moves?.length ?? 0,
@@ -51,15 +51,26 @@ function summary(game, players, viewerId) {
 
 export function arenaRoutes({ auth, games, analysis, challenges, realtime, config, publicCache }) {
   const routes = Router();
+  async function readableGame(req, id = objectId.parse(req.params.id)) {
+    const game = await games.load(id);
+    const user = req.auth?.user;
+    if (sideOf(game, user?.id) || isPublicGame(game) || (game.mode !== 'AI' && user?.role === 'ADMIN')) return game;
+    throw notFound('Game not found.');
+  }
+
   routes.use('/auth', auth.routes);
   routes.use('/friends', friendRoutes(auth, realtime.notifyUser));
   routes.get('/platform', (req, res) => ok(res, { onlinePlayers: realtime.online() }));
+  routes.use(['/games', '/challenges', '/users', '/coach/explain'], (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
 
   routes.get('/games/live', async (req, res) => {
     const query = pageInput.parse(req.query);
     const { page, limit, search, sort } = query;
     const load = async () => {
-      const filter = { mode: { $ne: 'AI' }, status: { $in: live }, deadlineAt: { $gt: new Date() } };
+      const filter = { ...publicGameFilter, status: { $in: live }, deadlineAt: { $gt: new Date() } };
       if (search) {
         const ids = await matchingPlayerIds(search);
         filter.$or = [{ white: { $in: ids } }, { black: { $in: ids } }];
@@ -81,10 +92,15 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
         })),
       };
     };
-    const { data: result, status } = page === 1 && limit === 20 && !search && sort === '-createdAt'
-      ? await publicCache.read('live', '', 5, load) : { data: await load(), status: 'BYPASS' };
-    res.set('X-Arena-Cache', status);
-    ok(res, { ...result, items: result.items.map(game => ({ ...game, viewers: realtime.viewers(game.id) })) });
+    const cacheable = page === 1 && limit === 20 && !search && sort === '-createdAt';
+    for (;;) {
+      const revision = publicCache.liveVisibilityRevision;
+      const { data, status } = cacheable
+        ? await publicCache.read('live', '', 5, load) : { data: await load(), status: 'BYPASS' };
+      if (revision !== publicCache.liveVisibilityRevision) continue;
+      res.set('X-Arena-Cache', status);
+      return ok(res, { ...data, items: data.items.map(game => ({ ...game, viewers: realtime.viewers(game.id) })) });
+    }
   });
   routes.get('/games/active', auth.player, async (req, res) => {
     const userId = req.auth.user.id;
@@ -115,15 +131,22 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     const game = await games.action(objectId.parse(req.params.id), req.auth.user.id, action, true);
     ok(res, await snapshot(game, req.auth.user.id));
   });
-  routes.get('/games/:id/pgn', async (req, res) => {
-    const game = await games.load(objectId.parse(req.params.id));
+  routes.patch('/games/:id/visibility', auth.player, async (req, res) => {
+    const id = objectId.parse(req.params.id);
+    const { allowed } = z.object({ allowed: z.boolean() }).parse(req.body);
+    const userId = req.auth.user.id;
+    const game = await games.setSpectatorConsent(id, userId, allowed);
+    ok(res, gameVisibility(game, userId));
+  });
+  routes.get('/games/:id/pgn', auth.optional, async (req, res) => {
+    const game = await readableGame(req);
     const players = await playerViews([game]);
     const { white, black } = gameView(game, players);
     res.attachment(`${game.id}.pgn`).type('application/x-chess-pgn').send(pgnOf(game, white.username, black.username));
   });
-  routes.get('/games/:id', async (req, res) => {
-    const game = await games.load(objectId.parse(req.params.id));
-    ok(res, await snapshot(game));
+  routes.get('/games/:id', auth.optional, async (req, res) => {
+    const game = await readableGame(req);
+    ok(res, gameView(game, await playerViews([game]), req.auth?.user.id));
   });
 
   routes.post('/challenges', auth.player, async (req, res) =>
@@ -132,8 +155,8 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     const query = pageInput.extend({ direction: z.enum(['INCOMING', 'OUTGOING']).default('INCOMING') }).parse(req.query);
     ok(res, await challenges.list(req.auth.user.id, query));
   });
-  routes.get('/challenges/:token', async (req, res) =>
-    ok(res, await challenges.inspect(invitationToken.parse(req.params.token))));
+  routes.get('/challenges/:token', auth.optional, async (req, res) =>
+    ok(res, await challenges.inspect(invitationToken.parse(req.params.token), req.auth?.user.id)));
   routes.post('/challenges/:token/accept', auth.player, async (req, res) =>
     ok(res, await challenges.accept(invitationToken.parse(req.params.token), req.auth.user.id)));
   routes.post('/challenges/:token/:decision', auth.player, async (req, res) => {
@@ -142,7 +165,7 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     ok(res, await challenges.close(token, req.auth.user.id, decision));
   });
 
-  routes.get('/users/:username', async (req, res) => {
+  routes.get('/users/:username', auth.optional, async (req, res) => {
     const user = await findUser(req.params.username);
     const ratingHistory = {};
     await Promise.all(['bullet', 'blitz', 'rapid'].map(async key => {
@@ -150,9 +173,18 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
         .limit(200).select('rating at gameId -_id').lean();
       ratingHistory[key] = entries.reverse();
     }));
+    if (req.auth?.user.id !== user.id) {
+      const points = Object.values(ratingHistory).flat();
+      const ids = [...new Set(points.map(point => point.gameId).filter(Boolean))];
+      const publicGames = ids.length ? await Game.find({ _id: { $in: ids }, ...publicGameFilter }).select('_id').lean() : [];
+      const publicIds = new Set(publicGames.map(game => String(game._id)));
+      for (const point of points) {
+        if (!publicIds.has(point.gameId)) delete point.gameId;
+      }
+    }
     ok(res, { ...account(user), ratingHistory });
   });
-  routes.get('/users/:username/games', async (req, res) => {
+  routes.get('/users/:username/games', auth.optional, async (req, res) => {
     const user = await findUser(req.params.username);
     const query = pageInput.extend({
       category: category.optional(), mode: z.enum(['MATCHMAKING', 'CHALLENGE', 'AI']).optional(),
@@ -174,6 +206,7 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     const filter = { $or: sides, status: { $in: completed } };
     if (query.category) filter['timeControl.category'] = query.category;
     if (query.mode) filter.mode = query.mode;
+    if (req.auth?.user.id !== user.id) filter.$and = [{ ...publicGameFilter }];
     const page = await paginate(Game, filter, query, gameOrder(query.sort), summaryFields);
     const players = await playerViews(page.items);
     ok(res, { ...page, items: page.items.map(game => summary(game, players)) });
@@ -205,21 +238,21 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
     handler: (req, res, next) => next(new ArenaError(429, 'RATE_LIMITED', 'Try again in a minute.')),
   });
   routes.get('/games/:id/analysis', auth.required, async (req, res) => {
-    const result = await analysis.request(await games.load(objectId.parse(req.params.id)), false);
+    const result = await analysis.request(await readableGame(req), false);
     ok(res, result, ['QUEUED', 'RUNNING'].includes(result.status) ? 202 : 200);
   });
   routes.post('/games/:id/analysis', auth.required, analysisLimit, async (req, res) => {
     if (req.auth.user.role === 'DEMO_ADMIN') throw forbidden();
-    const result = await analysis.request(await games.load(objectId.parse(req.params.id)), true);
+    const result = await analysis.request(await readableGame(req), true);
     ok(res, result, ['QUEUED', 'RUNNING'].includes(result.status) ? 202 : 200);
   });
   routes.post('/coach/explain', auth.required, analysisLimit, async (req, res) => {
     if (req.auth.user.role === 'DEMO_ADMIN') throw forbidden();
     const { gameId, ply } = z.object({ gameId: objectId, ply: z.number().int().min(1) }).parse(req.body);
-    ok(res, await explainMove(await games.load(gameId), ply, config));
+    ok(res, await explainMove(await readableGame(req, gameId), ply, config));
   });
   routes.get('/games/:id/summary', auth.required, async (req, res) =>
-    ok(res, await reviewSummary(await games.load(objectId.parse(req.params.id)))));
+    ok(res, await reviewSummary(await readableGame(req))));
   routes.get('/puzzles', auth.player, async (req, res) => ok(res, { items: await personalPuzzles(req.auth.user.id) }));
   routes.post('/puzzles/:id/:ply/attempt', auth.player, async (req, res) => {
     const game = await games.load(objectId.parse(req.params.id));

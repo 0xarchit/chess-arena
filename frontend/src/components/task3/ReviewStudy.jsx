@@ -67,13 +67,14 @@ export function VariationPanel({ steps, position, onSelect, onClose }) {
 
 export default function ReviewStudy({ gameId, selected, onSelect, canPractice, evaluations }) {
   const load = useCallback((opts) => reviewApi.summary(gameId, opts), [gameId])
-  const { data, error, loading, refresh } = useTask3Resource(load)
+  const { data, error, loading, refreshing, refresh } = useTask3Resource(load)
   const moments = data?.moments ?? []
 
   return (
     <section className="card task3-study" aria-labelledby="review-summary-title">
       <h2 id="review-summary-title">Key moments</h2>
       {loading && <LoadingState label="Loading the review summary…" />}
+      {refreshing && <LoadingState label="Refreshing the review summary…" inline />}
       {error && <ErrorState title="Summary unavailable" message={error} onRetry={refresh} />}
       {!loading && !error && moments.length === 0 && (
         <p className="task3-muted">There were no recorded moves to summarise.</p>

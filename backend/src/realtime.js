@@ -1,9 +1,9 @@
 import { Server } from 'socket.io';
 import { z } from 'zod';
-import { ArenaError, errorPayload, moveInput, objectId, timeControl } from './http.js';
+import { ArenaError, errorPayload, moveInput, notFound, objectId, timeControl } from './http.js';
 import { Chat } from './db.js';
 import { forbidden } from './auth.js';
-import { chatHistory, claimDelayMs, gameView, participantView, playerViews, snapshot } from './games.js';
+import { chatHistory, claimDelayMs, gameView, gameVisibility, isPublicGame, participantView, playerViews, snapshot } from './games.js';
 import { controls, opposite, playerAt, sideOf } from './chess.js';
 import { createQueue } from './matchmaking.js';
 
@@ -39,9 +39,28 @@ export function createRealtime(server, config, accepting = () => true, observe =
   const disconnectSession = id => io.in(sessionRoom(id)).disconnectSockets(true);
   const viewers = id => io.sockets.adapter.rooms.get(watchingRoom(id))?.size ?? 0;
   const online = () => [...io.sockets.adapter.rooms.keys()].filter(key => key.startsWith('user:')).length;
+  const socketWatches = new WeakMap();
 
-  async function publish({ game, moved, ended, started, offered, declined, voided, rematchRequested, rematch, takeback }) {
+  async function publish({ game, moved, ended, started, offered, declined, voided, rematchRequested, rematch, takeback,
+    consentChanged, visibilityChanged }) {
     const output = io.to(room(game.id));
+    if (visibilityChanged && !isPublicGame(game) && viewers(game.id)) {
+      const spectators = [...io.sockets.adapter.rooms.get(watchingRoom(game.id))];
+      await Promise.all(spectators.map(async id => {
+        const socket = io.sockets.sockets.get(id);
+        if (!socket) return;
+        socketWatches.get(socket)?.delete(game.id);
+        await socket.leave(watchingRoom(game.id));
+        await socket.leave(room(game.id));
+        socket.emit('watch:revoked', { gameId: game.id });
+      }));
+      output.emit('watch:viewers', { gameId: game.id, viewers: 0 });
+    }
+    if (consentChanged) {
+      for (const userId of [game.white, game.black]) {
+        notifyUser(userId, 'game:visibility', { gameId: game.id, ...gameVisibility(game, userId) });
+      }
+    }
     if (started || takeback?.type === 'accept') {
       const peers = await io.in(participantRoom(game.id)).fetchSockets();
       const sides = ['w', 'b'];
@@ -60,7 +79,9 @@ export function createRealtime(server, config, accepting = () => true, observe =
         state.opponentConnected = tabsBySide[opposite(side)].length > 0;
         for (const tab of tabs) tab.emit('game:state', state);
       }
-      io.to(watchingRoom(game.id)).emit('game:state', { ...gameView(game, players, undefined, now), viewers: viewers(game.id) });
+      if (isPublicGame(game)) {
+        io.to(watchingRoom(game.id)).emit('game:state', { ...gameView(game, players, undefined, now), viewers: viewers(game.id) });
+      }
     }
     if (moved) {
       const move = game.moves.at(-1);
@@ -106,6 +127,7 @@ export function createRealtime(server, config, accepting = () => true, observe =
       const userId = identity?.user.id;
       if (identity) socket.join([userRoom(userId), sessionRoom(identity.sessionId)]);
       const watches = new Set();
+      socketWatches.set(socket, watches);
       const memberships = new Map();
       const rate = new Map();
 
@@ -200,7 +222,8 @@ export function createRealtime(server, config, accepting = () => true, observe =
       handle('game:leave', gameInput, ({ gameId }) => leave(gameId), { role: null });
       handle('watch:join', gameInput, async ({ gameId }) => {
         await games.withCurrentGame(gameId, async game => {
-          if (game.mode === 'AI' || memberships.has(gameId)) throw forbidden();
+          if (!isPublicGame(game)) throw notFound('Game not found.');
+          if (memberships.has(gameId)) throw forbidden();
           if (!watches.has(gameId) && watches.size >= 20) throw new ArenaError(429, 'ROOM_LIMIT', 'Leave another watch room first.');
           const state = await snapshot(game);
           if (!socket.connected) return;

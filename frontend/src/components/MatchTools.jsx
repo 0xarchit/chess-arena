@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { gamesApi } from '../api/endpoints.js'
 import { useChessSoundPreference } from '../hooks/chessSounds.js'
+import { LoadingState } from './States.jsx'
 import styles from './LiveMatch.module.css'
 
 const storageKey = 'arena:match-board'
@@ -98,7 +99,40 @@ function useShareLink(to) {
   return { copy, feedback, manual, url }
 }
 
-export function GameLinks({ id, final, canReview, spectator, status }) {
+export function SpectatorSettings({ id, visibility, onChange }) {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  if (typeof visibility?.optedIn !== 'boolean') return null
+
+  async function save(allowed) {
+    setPending(true)
+    setError('')
+    try {
+      onChange(await gamesApi.visibility(id, allowed))
+    } catch (error) {
+      setError(error.message)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const summary = visibility.public ? 'Public · Anyone can watch' : visibility.optedIn
+    ? 'Private · Waiting for your opponent' : 'Private · Both players must allow spectators'
+  return (
+    <div className={styles.spectatorSettings}>
+      <label className={styles.switchField}>
+        <input type="checkbox" checked={visibility.optedIn} disabled={pending}
+          onChange={event => void save(event.target.checked)} />
+        Allow spectators
+        {pending && <LoadingState label="Updating spectator access…" inline />}
+      </label>
+      <p className={styles.inlineStatus} role="status">{summary}</p>
+      {error && <p className={styles.notice} role="alert">{error}</p>}
+    </div>
+  )
+}
+
+export function GameLinks({ id, final, canReview, spectator, status, visibility, onVisibility }) {
   const path = `/watch/${encodeURIComponent(id)}`
   const share = useShareLink(path)
   const [download, setDownload] = useState({ pending: false, error: '' })
@@ -123,18 +157,19 @@ export function GameLinks({ id, final, canReview, spectator, status }) {
   return (
     <section className={styles.panel} aria-label="Game links">
       <div className={styles.panelHeader}><h2>Game links</h2></div>
+      {!spectator && <SpectatorSettings id={id} visibility={visibility} onChange={onVisibility} />}
       <div className={styles.actions}>
-        <button className="btn" type="button" onClick={() => void share.copy()}>Copy watch link</button>
-        {!spectator && <Link className="btn ghost" to={path} target="_blank" rel="noopener">Open watch view</Link>}
+        {visibility?.public && <button className="btn" type="button" onClick={() => void share.copy()}>Copy watch link</button>}
+        {!spectator && visibility?.public && <Link className="btn ghost" to={path} target="_blank" rel="noopener">Open watch view</Link>}
         {canReview && <Link className="btn ghost" to={`/review/${id}`}>Review game</Link>}
         {usePgn && (
           <button className="btn ghost" type="button" disabled={download.pending} onClick={() => void savePgn()}>
-            {download.pending ? 'Downloading…' : 'Download PGN'}
+            Download PGN {download.pending && <LoadingState label="Downloading PGN…" inline />}
           </button>
         )}
       </div>
-      {share.feedback && <p className={styles.inlineStatus} role="status">{share.feedback}</p>}
-      {share.manual && (
+      {visibility?.public && share.feedback && <p className={styles.inlineStatus} role="status">{share.feedback}</p>}
+      {visibility?.public && share.manual && (
         <input className={styles.shareUrl} aria-label="Watch link" value={share.url}
           onFocus={(event) => event.target.select()} readOnly />
       )}

@@ -210,5 +210,13 @@ export function createChallenges(games, notify) {
     return { gameId: game.id, colour: game.white === recipient ? 'w' : 'b' };
   }
 
-  return { create, list, accept, close, inspect: async token => view(await usable(token)) };
+  async function inspect(token, userId) {
+    const challenge = await usable(token);
+    if (challenge.gameId && userId !== challenge.from && userId !== challenge.to) {
+      throw new ArenaError(410, 'CHALLENGE_CLOSED', 'This invitation has already been accepted.');
+    }
+    return view(challenge);
+  }
+
+  return { create, list, accept, close, inspect };
 }

@@ -254,10 +254,10 @@ function Match({ id, spectator }) {
         <div className={styles.boardColumn}>
           <div className={styles.boardSurface}>
             <div className={styles.boardTop}>
-              <div className={styles.boardStatus} role="status">
+              <div className={styles.boardStatus}>
                 {liveTurn && ready && (position.viewingHistory ? 'Your turn · Return live' : 'Your turn')}
                 {!liveTurn && game.status === 'ACTIVE' && `${game.turn === 'w' ? 'White' : 'Black'} to move`}
-                {liveTurn && !ready && (room.pending ? 'Sending action…' : 'Waiting for connection')}
+                {liveTurn && room.pending && <LoadingState label="Sending action…" inline />}
                 {game.status !== 'ACTIVE' && statusLabel[game.status]}
               </div>
               <BoardTools settings={settings} setSettings={setSettings} onFlip={() => setOrientation(!flipped)} />
@@ -364,7 +364,8 @@ function Match({ id, spectator }) {
             <MoveHistory moves={game.moves} position={position} selectPosition={selectPosition} />
           </div>
           {!spectator && <Chat game={game} command={room.command} disabled={!ready} />}
-          <GameLinks id={id} final={final} status={game.status} canReview={game.status === 'FINISHED'} spectator={spectator} />
+          <GameLinks id={id} final={final} status={game.status} canReview={game.status === 'FINISHED'} spectator={spectator}
+            visibility={game.visibility} onVisibility={room.updateVisibility} />
           {!spectator && opponent && <Report opponent={opponent} game={game} />}
         </aside>
       </div>
@@ -374,5 +375,7 @@ function Match({ id, spectator }) {
 
 export default function LiveRoom({ spectator = false }) {
   const { id } = useParams()
-  return <Match key={id} id={id} spectator={spectator} />
+  const { user } = useSession()
+  const gameId = id.toLowerCase()
+  return <Match key={`${gameId}:${spectator ? 'spectator' : user?.id ?? ''}`} id={gameId} spectator={spectator} />
 }

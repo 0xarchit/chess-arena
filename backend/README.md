@@ -59,21 +59,22 @@ Import [the Postman collection](Chess-Arena.postman_collection.json) for example
 | Player | `POST /auth/recovery/code` | Verify `{ password }` and generate one single-use recovery code. Save it privately. Generating a new code replaces the previous one. |
 | Public | `GET /auth/recovery/options`, `POST /auth/recovery/email`, `POST /auth/recovery/reset` | Check email availability, request a code with `{ email }`, or reset with `{ code, password }`. Password reset revokes existing sessions. Email uses a Maileroo sending key in `MAILEROO_API_KEY` and a verified address in `MAILEROO_SENDER`. |
 | Player | `GET /auth/account/export`, `DELETE /auth/account` | Download your account data or confirm deletion with `{ password }`. Opponents retain their PGNs and rating history with the deleted player anonymised. |
-| Public | `GET /platform`, `GET /games/live` | Online user count and paginated live games. Search by player username and sort by `createdAt` or `-createdAt`. Each game includes `fen`, `turn`, `moveNo`, `lastMove` (square pair or null), and the current spectator connection count in `viewers`. |
+| Public | `GET /platform`, `GET /games/live` | Online user count and paginated public live games. Search by player username and sort by `createdAt` or `-createdAt`. Each game includes `fen`, `turn`, `moveNo`, `lastMove` (square pair or null), and the current spectator connection count in `viewers`. |
 | Player | `GET /games/active` | Your current games and their IDs, colours, and deadlines. Optional `mode` filters human and AI games. |
 | Player | `POST /friends/requests`, `GET /friends` | Send a request with `{ username }` and list relationships by `status=INCOMING`, `OUTGOING`, or `ACCEPTED` (default). |
 | Recipient | `PATCH /friends/requests/:id/accept` | Accept a friend request. Use the accepted friend's username in `POST /challenges` to invite them. |
 | Either friend | `DELETE /friends/:id` | Remove an accepted friendship by its ID from the friends list. |
-| Public | `GET /games/:id`, `GET /games/:id/pgn` | Public game snapshot and PGN export. Participant chat is delivered via Socket.IO. |
-| Public | `GET /users/:username`, `GET /users/:username/games`, `GET /leaderboard` | Ratings, stats, rating history, recent games, and category rankings. |
+| Public or authorized | `GET /games/:id`, `GET /games/:id/pgn` | Snapshot and PGN for a public game, a participant's own game, or a human game viewed by a full admin. Participant chat is delivered via Socket.IO. |
+| Participant | `PATCH /games/:id/visibility` | Send `{ allowed: true }` or `{ allowed: false }`. Both players must allow spectators. Returns `{ public, optedIn, opponentOptedIn, revision }` from the caller's perspective. |
+| Public | `GET /users/:username`, `GET /users/:username/games`, `GET /leaderboard` | Ratings, stats, and public games. Sign in to see your full game history and the game IDs for your private rating history entries. |
 | Player | `POST /challenges` | Create a link with time control, rated flag, colour, and optional recipient username in `to`. |
 | Player | `GET /challenges` | List your pending challenges. Use `direction=INCOMING` (default) or `OUTGOING`. |
-| Public / player | `GET /challenges/:token`, `POST /challenges/:token/accept` | Inspect a link or accept it as a player. Acceptance is idempotent for the accepting player. |
+| Public / player | `GET /challenges/:token`, `POST /challenges/:token/accept` | Inspect a link or accept it as a player. Acceptance is idempotent for the recipient. Once accepted, only participants can inspect the game ID on the invitation. |
 | Player | `POST /challenges/:token/cancel`, `POST /challenges/:token/decline` | Withdraw a link you sent or decline a direct invitation addressed to you. |
 | Player | `POST /games/ai` | Create an unrated game with `{ level, colour, timeControl }`. Levels accept 1 through 8. |
 | Owner | `POST /games/ai/:id/moves`, `POST /games/ai/:id/resign`, `POST /games/ai/:id/abort` | Persist individual legal plies from the player and the AI, or end the game. Retrying the same ply and move returns the current game without recording the move again. |
-| Signed in | `GET /games/:id/analysis`, `POST /games/:id/analysis` | Read or enqueue server analysis. |
-| Signed in | `POST /coach/explain`, `GET /games/:id/summary` | Explain one ply or obtain three review moments and a practice suggestion. |
+| Signed in with game access | `GET /games/:id/analysis`, `POST /games/:id/analysis` | Read or enqueue server analysis. |
+| Signed in with game access | `POST /coach/explain`, `GET /games/:id/summary` | Explain one ply or obtain three review moments and a practice suggestion. |
 | Player | `GET /puzzles`, `POST /puzzles/:id/:ply/attempt` | List the player's blunder positions and check a submitted `{ uci }`. |
 | Participant | `POST /reports` | Report the opponent with `{ gameId, reportedId, reason }`. |
 | Admin | `GET /admin/stats`, `GET /admin/users`, `GET /admin/reports` | Admin counts and paginated users and reports. Users accept `state=flagged` or `state=banned`. |
@@ -96,7 +97,9 @@ Connect to the API origin with `auth: { token: accessToken }`. Anonymous connect
 | Server → client | `queue:suggestion` | `{ kind: "PLAY_AI" }` after 60 seconds. |
 | Server → client | `match:found` | `{ gameId, colour, opponent?, rematchOf? }`. |
 | Client → server | `game:join`, `game:leave` | `{ gameId }`. Join again on reconnect. AI game owners can subscribe for state, moves and timeouts. AI game moves still use REST. |
-| Client → server | `watch:join`, `watch:leave` | `{ gameId }`. |
+| Client → server | `watch:join`, `watch:leave` | `{ gameId }`. Watching requires both players' consent. |
+| Server → client | `game:visibility` | `{ gameId, public, optedIn, opponentOptedIn, revision }` for each participant. |
+| Server → client | `watch:revoked` | `{ gameId }` after a player makes the game private. The server removes spectators and the watch view clears the board. |
 | Server → client | `game:state` | Full snapshot with FEN, players, moves, clocks, status, and `positionRevision`. Participants also receive chat, `chatMuted`, `takebackOffer`, and opponent presence on join. |
 | Client → server | `game:move` | `{ gameId, uci, moveNo, promotion? }`. |
 | Server → client | `game:moved` | `{ gameId, san, uci, fen, by, at, timeLeftMs, clocks, turn, moveNo, serverTs, clockRunning, deadlineAt, drawOffer, positionRevision, takebackOffer }`. |
