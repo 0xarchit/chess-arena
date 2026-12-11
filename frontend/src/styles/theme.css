@@ -248,14 +248,6 @@ h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; letter-spacing
   color: var(--text-dim);
   text-align: center;
 }
-.spinner {
-  width: 30px; height: 30px;
-  border: 3px solid var(--border);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- lobby ---------- */
 .lobby-hero {

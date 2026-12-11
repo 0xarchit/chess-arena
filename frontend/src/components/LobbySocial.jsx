@@ -35,7 +35,8 @@ export default function LobbySocial({ socialUpdate }) {
   const { api, filter, empty } = views[view]
   const showingChallenges = api === challengesApi
   const load = useCallback(opts => api.list(filter, page, opts), [api, filter, page])
-  const { data, error, loading, refresh } = useTask3Resource(load)
+  const { data, error, loading, refreshing, refresh } = useTask3Resource(load)
+  const loadingLabel = `Loading ${views[view].label.toLowerCase()}…`
   const handledUpdate = useRef(null)
 
   useEffect(() => {
@@ -178,9 +179,11 @@ export default function LobbySocial({ socialUpdate }) {
       </div>
       <div className="arena-social-list-head">
         <h3>{views[view].label}</h3>
-        <button className="btn ghost" type="button" disabled={loading || pending} onClick={refresh}>Refresh list</button>
+        <button className="btn ghost" type="button" disabled={loading || refreshing || pending} onClick={refresh}>
+          Refresh list {refreshing && <LoadingState label={loadingLabel} inline />}
+        </button>
       </div>
-      {loading && <LoadingState label="Loading list…" />}
+      {loading && <LoadingState label={loadingLabel} />}
       {error && <ErrorState message={error} onRetry={refresh} />}
       {data && (
         <>

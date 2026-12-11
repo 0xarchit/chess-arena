@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { reviewApi } from '../api/task3.js'
+import { createSocket } from '../api/realtime.js'
 import { useSession } from '../auth/SessionContext.jsx'
 import { pollWhileVisible } from '../hooks/visiblePolling.js'
+import { latestVisibility } from '../hooks/useLiveRoom.js'
 import ChessBoard from '../components/ChessBoard.jsx'
+import { SpectatorSettings } from '../components/MatchTools.jsx'
 import ReviewStudy, { mateChange, moveNumber, useVariation, VariationPanel } from '../components/task3/ReviewStudy.jsx'
 import { StudyHeader, StudyIcon } from '../components/task3/StudyIdentity.jsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/States.jsx'
@@ -173,7 +176,8 @@ function Explain({ ply, move, explanation, onExplain, steps, variation, onVariat
       <header className="task3-panel-heading">
         <h3><StudyIcon name="idea" size={18} /> Coach · {move.san}</h3>
         <button type="button" className="btn" onClick={onExplain} disabled={explanation?.loading}>
-          {explanation?.loading ? 'Explaining…' : explanation?.error ? 'Retry explanation' : 'Explain this move'}
+          {explanation?.error ? 'Retry explanation' : 'Explain this move'}
+          {explanation?.loading && <LoadingState label="Explaining this move…" inline />}
         </button>
       </header>
       {explanation?.error && <p className="form-error" role="alert">{explanation.error}</p>}
@@ -195,7 +199,7 @@ function Explain({ ply, move, explanation, onExplain, steps, variation, onVariat
 }
 
 function ReviewBody({ id, initialPly }) {
-  const { user } = useSession()
+  const { user, accessToken } = useSession()
   const [game, setGame] = useState(null)
   const [gameError, setGameError] = useState('')
   const [loadAttempt, retryGame] = useState(0)
@@ -210,6 +214,7 @@ function ReviewBody({ id, initialPly }) {
   const boardRegion = useRef(null)
   const [explanations, setExplanations] = useState({})
   const { review, error: analysisError } = useReviewAnalysis(id, Boolean(game && reviewable(game)), revision)
+  const canSetVisibility = typeof game?.visibility?.optedIn === 'boolean'
   const limit = game?.moves.length ?? 0
   const ply = clamp(playbackPly, 0, limit)
   const played = game?.moves[ply - 1]
@@ -230,14 +235,38 @@ function ReviewBody({ id, initialPly }) {
   useLayoutEffect(() => { previous.current = { mode, position } }, [mode, position])
 
   useEffect(() => {
-    let disposed = false
+    const controller = new AbortController()
     setGameError('')
-    reviewApi.snapshot(id).then(
-      (result) => { if (!disposed) setGame(result) },
-      (error) => { if (!disposed) setGameError(error.message) },
+    reviewApi.snapshot(id, { signal: controller.signal }).then(
+      (result) => { if (!controller.signal.aborted) setGame(result) },
+      (error) => { if (!controller.signal.aborted) setGameError(error.message) },
     )
-    return () => { disposed = true }
+    return () => controller.abort()
   }, [id, loadAttempt])
+
+  function updateVisibility(visibility) {
+    setGame(current => current && { ...current, visibility: latestVisibility(current.visibility, visibility) })
+  }
+
+  useEffect(() => {
+    if (!canSetVisibility || !accessToken) return
+    const socket = createSocket(accessToken)
+    if (!socket) return
+    const controller = new AbortController()
+    socket.on('game:visibility', ({ gameId, ...visibility }) => {
+      if (gameId === id) updateVisibility(visibility)
+    })
+    socket.on('connect', async () => {
+      try {
+        const { visibility } = await reviewApi.snapshot(id, { signal: controller.signal })
+        if (!controller.signal.aborted) updateVisibility(visibility)
+      } catch {
+        // Keep the current review visible during a reconnect.
+      }
+    })
+    socket.connect()
+    return () => { controller.abort(); socket.disconnect() }
+  }, [accessToken, canSetVisibility, id])
 
   useEffect(() => {
     function navigate(event) {
@@ -344,6 +373,9 @@ function ReviewBody({ id, initialPly }) {
           <strong>{game.result}</strong>
         </div>
       </StudyHeader>
+      {canSetVisibility && <section className="card task3-side" aria-label="Spectator settings">
+        <SpectatorSettings id={id} visibility={game.visibility} onChange={updateVisibility} />
+      </section>}
       <div className="task3-arena task3-review-layout">
         <section className="task3-play-column task3-review-board-region" ref={boardRegion} tabIndex={-1}
           aria-label="Review board and position controls">
@@ -402,10 +434,10 @@ function ReviewBody({ id, initialPly }) {
             </label>}
             <button className="btn ghost" type="button"
               onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')}>Flip board</button>
-            {!alternate && <button className="btn ghost" type="button" onClick={sharePosition}>Copy position link</button>}
+            {!alternate && game.visibility?.public && <button className="btn ghost" type="button" onClick={sharePosition}>Copy position link</button>}
           </div>
-          {share && <p className="task3-muted" role="status">{share.text}</p>}
-          {share?.url && (
+          {game.visibility?.public && share && <p className="task3-muted" role="status">{share.text}</p>}
+          {game.visibility?.public && share?.url && (
             <input className="task3-share-link" aria-label="Position link" readOnly value={share.url}
               onFocus={(event) => event.target.select()} />
           )}
@@ -439,8 +471,8 @@ function ReviewBody({ id, initialPly }) {
             </div>
           )}
           {!ready && !analysisError && review?.status !== 'FAILED' && (
-            <div className="task3-progress" role="status">
-              <span>{review?.status === 'RUNNING' ? 'Analysing game…' : 'Waiting for analysis…'}</span>
+            <div className="task3-progress">
+              <LoadingState label={review?.status === 'RUNNING' ? 'Analysing game…' : 'Waiting for analysis…'} inline />
               <progress aria-label="Stockfish analysis progress" max="100" value={review?.progress ?? 0} />
             </div>
           )}
@@ -460,9 +492,11 @@ function ReviewBody({ id, initialPly }) {
 }
 
 export default function GameReview() {
-  const { gameId } = useParams()
+  const { user } = useSession()
+  const { gameId: routeId } = useParams()
+  const gameId = routeId.toLowerCase()
   const [params] = useSearchParams()
   const requestedPly = Number(params.get('ply'))
   const initialPly = Number.isSafeInteger(requestedPly) && requestedPly >= 0 ? requestedPly : 0
-  return <ReviewBody key={`${gameId}:${initialPly}`} id={gameId} initialPly={initialPly} />
+  return <ReviewBody key={`${gameId}:${initialPly}:${user?.id ?? ''}`} id={gameId} initialPly={initialPly} />
 }

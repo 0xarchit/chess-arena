@@ -161,6 +161,7 @@
 
 .task3-panel-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
 .task3-panel-heading h3 { margin: 0; }
+.task3-evidence-board { max-inline-size: 16rem; margin-bottom: 0.75rem; }
 .task3-score { font: 700 0.83rem var(--font-mono); color: var(--accent); }
 .task3-chart {
   display: grid;
@@ -351,27 +352,6 @@
   margin-inline-start: auto;
   font-size: 0.72rem;
   color: var(--accent);
-}
-
-.task3-engine-progress {
-  height: 0.22rem;
-  border-radius: 0.3rem;
-  overflow: hidden;
-  background: var(--surface-3);
-}
-
-.task3-engine-progress::before {
-  display: block;
-  width: 38%;
-  height: 100%;
-  content: '';
-  background: var(--accent);
-  animation: task3-engine 1.45s ease-in-out infinite alternate;
-}
-
-@keyframes task3-engine {
-  from { transform: translateX(0); }
-  to { transform: translateX(163%); }
 }
 
 .task3-board:has([aria-busy='true']) { cursor: wait; }
@@ -688,7 +668,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .task3-eval-bar > div { transition: none; }
-  .task3-engine-progress::before { animation: none; }
 }
 
 /* Tournament training and analysis use the shared shell's color tokens. */

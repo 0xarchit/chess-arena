@@ -82,7 +82,7 @@ function PuzzleBoard({ puzzle, alreadySolved, onSolved, onNext, nextLabel }) {
         />
       </div>
       <div className="task3-practice-feedback" aria-live="polite" aria-atomic="true">
-        {saving && <p>Checking your move…</p>}
+        {saving && <LoadingState label="Checking your move…" inline />}
         {solved && <p className="task3-positive"><StudyIcon name="check" size={18} /> Solved. You found the engine’s move.</p>}
         {result?.state === 'incorrect' && <p>Try another move from the same position.</p>}
         {result?.state === 'error' && (

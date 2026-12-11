@@ -149,7 +149,7 @@ function Setup({ playerId, onStart }) {
         </fieldset>
         {error && <p role="alert" className="form-error">{error}</p>}
         <button className="btn primary block task3-start-battle" disabled={pending} type="submit">
-          {pending ? 'Starting…' : 'Start battle'}<StudyIcon name="chevron" size={17} />
+          Start battle {pending ? <LoadingState label="Starting AI game…" inline /> : <StudyIcon name="chevron" size={17} />}
         </button>
         <p className="task3-muted">This match is unrated.</p>
       </aside>
@@ -412,8 +412,7 @@ function ActiveAiGame({ id, userId, onNewGame }) {
   const userTurn = game.turn === side
   const status = ended
     ? (game.result === '*' ? 'Game aborted' : game.result || 'Game complete')
-    : working ? 'Saving move…' : thinking ? 'Stockfish is thinking…'
-      : userTurn ? 'Your turn' : 'Stockfish to move'
+    : userTurn ? 'Your turn' : 'Stockfish to move'
   const canMove = !ended && userTurn && !working && !problem && !confirmResign
   const currentHint = hint?.position === positionKey ? hint : null
 
@@ -437,9 +436,9 @@ function ActiveAiGame({ id, userId, onNewGame }) {
           {ended ? (game.reason ?? 'Unrated game').toLowerCase().replaceAll('_', ' ')
             : `Level ${game.aiLevel} · ${game.timeControl.label} · You play ${labelColour(side).toLowerCase()}`}
         </p>
-        {thinking && <div className="task3-engine-progress" aria-label="Calculating on this device" />}
-        {currentHint && <p className="task3-muted" role="status">
-          {currentHint.searching ? 'Finding a hint…' : currentHint.error ||
+        {(working || thinking) && <LoadingState label={working ? 'Saving move…' : 'Stockfish is thinking…'} inline />}
+        {currentHint?.searching ? <LoadingState label="Finding a hint…" inline /> : currentHint && <p className="task3-muted" role="status">
+          {currentHint.error ||
             `Suggested move: ${currentHint.from}–${currentHint.to}${currentHint.promotion ? `=${currentHint.promotion.toUpperCase()}` : ''}`}
         </p>}
         {problem && (

@@ -78,7 +78,7 @@ function Confirmation({ action, saving, error, onClose, onConfirm }) {
             <button className="btn" type="button" autoFocus disabled={saving} onClick={onClose}>Cancel</button>
             <button className={`btn ${action.destructive ? 'danger' : 'primary'}`} type="button"
               disabled={saving || reason.trim().length < 3} onClick={() => onConfirm(reason.trim())}>
-              {saving ? 'Saving…' : action.button}
+              {action.button} {saving && <LoadingState label="Saving moderation action…" inline />}
             </button>
           </div>
         </>
@@ -110,6 +110,7 @@ function Reports({ resource, page, setPage, status, setStatus, onReview, onVoid,
           {REPORT_STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </div>
+      {resource.refreshing && <LoadingState label="Refreshing reports…" inline />}
       {resource.loading ? <LoadingState label="Loading reports…" /> :
         resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> :
         reports.length === 0 ? (
@@ -201,6 +202,7 @@ function Users({ resource, page, setPage, search, onSearch, onModerate, state, s
         <button className="btn" type="submit">Search</button>
         {(search || draft) && <button className="btn ghost" type="button" onClick={clearSearch}>Clear</button>}
       </form>
+      {resource.refreshing && <LoadingState label="Refreshing accounts…" inline />}
       {resource.loading ? <LoadingState label="Loading accounts…" /> :
         resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> :
         users.length === 0 ? <EmptyState title="No matching accounts" hint={search ? `No results for “${search}”.` : undefined}
@@ -354,7 +356,9 @@ function AdminConsole({ demo }) {
     <div className="task3-page task3-moderation">
       <StudyHeader icon="shield" title={demo ? 'Moderation demo' : 'Moderation'}
         context={demo ? 'Read-only preview with sample reports and game evidence.' : 'Review reports, verify game evidence and manage accounts.'}>
-        <button type="button" className="btn ghost" onClick={stats.refresh} disabled={stats.loading}>Refresh stats</button>
+        <button type="button" className="btn ghost" onClick={stats.refresh} disabled={stats.loading || stats.refreshing}>
+          Refresh stats {stats.refreshing && <LoadingState label="Refreshing platform statistics…" inline />}
+        </button>
       </StudyHeader>
       <PlatformStats resource={stats} />
       {notice && <p className="task3-notice" role="status">{notice}</p>}

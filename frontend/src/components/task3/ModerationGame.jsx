@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { reviewApi } from '../../api/task3.js'
 import useTask3Resource from '../../hooks/useTask3Resource.js'
+import ChessBoard from '../ChessBoard.jsx'
 import { ErrorState, LoadingState } from '../States.jsx'
 
 const stateLabels = {
@@ -10,7 +11,7 @@ const stateLabels = {
 
 export default function ModerationGame({ id, reportedId, onVoid, sample }) {
   const load = useCallback((opts) => reviewApi.snapshot(id, opts), [id])
-  const { data, loading, error, refresh } = useTask3Resource(load, !sample)
+  const { data, loading, refreshing, error, refresh } = useTask3Resource(load, !sample)
   const game = sample ?? data
 
   if (!sample && loading) return <LoadingState label="Loading game evidence…" />
@@ -36,12 +37,19 @@ export default function ModerationGame({ id, reportedId, onVoid, sample }) {
         <div><dt>Moves</dt><dd>{game.moveNo ?? game.moves?.length ?? '—'}</dd></div>
         <div><dt>Result</dt><dd>{game.result && game.result !== '*' ? game.result : '—'}</dd></div>
       </dl>
+      {!sample && current && !game.visibility?.public && game.fen && (
+        <div className="task3-evidence-board">
+          <ChessBoard fen={game.fen} readOnly animate={false} enableSounds={false} />
+        </div>
+      )}
       <div className="task3-actions">
         {!sample && (complete || game.status === 'VOIDED') && <Link className="btn" to={`/review/${id}`}>Open game review</Link>}
         {sample && <span className="task3-muted">{game.moves.map(move => move.san).join(' · ')}</span>}
-        {current && <Link className="btn" to={`/watch/${id}`}>Watch game</Link>}
+        {current && game.visibility?.public && <Link className="btn" to={`/watch/${id}`}>Watch game</Link>}
         {complete && onVoid && <button type="button" className="btn danger" onClick={() => onVoid(id)}>Void finished game</button>}
-        {!sample && <button type="button" className="btn ghost" onClick={refresh}>Refresh game</button>}
+        {!sample && <button type="button" className="btn ghost" onClick={refresh} disabled={refreshing}>
+          Refresh game {refreshing && <LoadingState label="Refreshing game evidence…" inline />}
+        </button>}
       </div>
     </div>
   )

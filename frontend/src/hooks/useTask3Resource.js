@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-const idle = { data: null, error: null, loading: true }
+const idle = { data: null, error: null, loading: true, refreshing: false }
 
 export default function useTask3Resource(load, enabled = true) {
   const [result, setResult] = useState(null)
@@ -25,5 +25,9 @@ export default function useTask3Resource(load, enabled = true) {
   }, [enabled, load, revision])
 
   const current = enabled && result?.load === load && result.revision === revision
-  return current ? { data: result.data, error: result.error, loading: false, refresh } : { ...idle, refresh }
+  if (current) return { data: result.data, error: result.error, loading: false, refreshing: false, refresh }
+  if (enabled && result?.load === load && result.data != null) {
+    return { data: result.data, error: null, loading: false, refreshing: true, refresh }
+  }
+  return { ...idle, refresh }
 }

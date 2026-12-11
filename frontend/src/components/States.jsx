@@ -1,11 +1,15 @@
-/** Reusable loading, empty, and error states for data-driven screens. */
+import ChessPiece from './ChessPiece.jsx'
+import './LoadingState.css'
 
-export function LoadingState({ label = 'Loading…' }) {
+export function LoadingState({ label = 'Loading…', inline = false }) {
+  const Container = inline ? 'span' : 'div'
   return (
-    <div className="state" role="status" aria-live="polite">
-      <div className="spinner" aria-hidden="true" />
-      <span>{label}</span>
-    </div>
+    <Container className={`chess-loading${inline ? ' chess-loading-inline' : ''}`} role="status">
+      <span className="chess-loading-board" aria-hidden="true">
+        <span className="chess-loading-knight"><ChessPiece type="n" color="w" /></span>
+      </span>
+      <span className="chess-loading-label">{label}</span>
+    </Container>
   )
 }
 
@@ -34,9 +38,8 @@ export function ErrorState({ title = 'Something went wrong', message, onRetry })
 }
 
 /** Wraps a data-fetch render with loading, error, and empty states. */
-export function FetchState({ loading, error, empty, skeleton, onRetry, children }) {
+export function FetchState({ loading, refreshing, error, empty, label, onRetry, children }) {
   if (error) return <ErrorState message={error} onRetry={onRetry} />
-  if (loading) return skeleton || <LoadingState />
-  if (empty) return empty
-  return children
+  if (loading) return <LoadingState label={label} />
+  return <>{refreshing && <LoadingState label={label} inline />}{empty || children}</>
 }

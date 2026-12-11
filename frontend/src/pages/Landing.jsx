@@ -3,7 +3,8 @@ import { ArrowDown, ArrowRight, ArrowUpRight, Cpu, Swords, Timer } from 'lucide-
 import { Link } from 'react-router-dom'
 import { gamesApi } from '../api/endpoints.js'
 import { ArenaMark } from '../components/ArenaIdentity.jsx'
-import LiveGames from '../components/LiveGames.jsx'
+import { LiveGamesPreview } from '../components/LiveGames.jsx'
+import { LoadingState } from '../components/States.jsx'
 import { RivalPortrait } from '../components/task3/StudyIdentity.jsx'
 import { pollWhileVisible } from '../hooks/visiblePolling.js'
 import BoardShowcase from '../landing/BoardShowcase.jsx'
@@ -19,15 +20,20 @@ const formats = [
 function LandingLiveGames() {
   const section = useRef(null)
   const [live, setLive] = useState()
+  const [refreshing, setRefreshing] = useState(false)
+  const [liveError, setLiveError] = useState(false)
 
   useEffect(() => {
     function startPolling() {
       return pollWhileVisible(async signal => {
+        setRefreshing(true)
         try {
           const data = await gamesApi.live(signal)
-          if (!signal.aborted) setLive(data)
+          if (!signal.aborted) { setLive(data); setLiveError(false) }
         } catch {
-          if (!signal.aborted) setLive(null)
+          if (!signal.aborted) setLiveError(true)
+        } finally {
+          if (!signal.aborted) setRefreshing(false)
         }
         return true
       }, 15000)
@@ -42,6 +48,7 @@ function LandingLiveGames() {
       } else {
         stopPolling?.()
         stopPolling = undefined
+        setRefreshing(false)
       }
     }, { rootMargin: '160px 0px' })
     observer.observe(section.current)
@@ -57,9 +64,9 @@ function LandingLiveGames() {
         <h2 id="landing-live-title">Watch live games</h2>
         {live?.onlineCount != null && <span className="landing-online"><span className="arena-presence" /> {live.onlineCount} online</span>}
       </header>
-      {live === undefined && <p className="landing-live-status" role="status">Loading live games…</p>}
-      {live === null && <p className="landing-live-status" role="status">Live games are temporarily unavailable.</p>}
-      {live && <LiveGames live={live.items.slice(0, 3)} />}
+      {!live && !liveError && <LoadingState label="Loading live games…" />}
+      {liveError && <p className="landing-live-status" role="status">Live games are temporarily unavailable.</p>}
+      {live && <LiveGamesPreview listing={live} refreshing={refreshing} />}
     </section>
   )
 }

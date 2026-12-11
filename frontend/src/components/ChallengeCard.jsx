@@ -3,6 +3,7 @@ import { Check, Circle, Copy, Hourglass, Link2, Shuffle } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { USE_MOCK } from '../api/client.js'
 import { useToast } from './Toast.jsx'
+import { LoadingState } from './States.jsx'
 import { challengesApi } from '../api/endpoints.js'
 import '../styles/career.css'
 
@@ -133,7 +134,8 @@ export default function ChallengeCard({ opponent, onCreated }) {
           disabled={pending}
           type="button"
         >
-          {pending ? 'Creating…' : opponent ? 'Send challenge' : 'Create invitation link'}
+          {opponent ? 'Send challenge' : 'Create invitation link'}
+          {pending && <LoadingState label="Creating challenge…" inline />}
         </button>
       ) : (
         <div className="invite-box">

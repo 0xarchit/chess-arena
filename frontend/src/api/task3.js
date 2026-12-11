@@ -5,7 +5,7 @@ const aiGame = (id) => `/games/ai/${encodeURIComponent(id)}`
 
 export const aiApi = {
   create: (options) => post('/games/ai', options),
-  snapshot: (id, opts) => get(game(id), { ...opts, auth: false }),
+  snapshot: (id, opts) => get(game(id), opts),
   move: (id, move) => post(`${aiGame(id)}/moves`, move),
   resign: (id) => post(`${aiGame(id)}/resign`),
 }

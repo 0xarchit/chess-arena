@@ -8,14 +8,16 @@ import { ErrorState, LoadingState } from './States.jsx'
 export default function ActiveGames() {
   const [page, setPage] = useState(1)
   const load = useCallback(opts => gamesApi.active(page, opts), [page])
-  const { data, error, loading, refresh } = useTask3Resource(load)
+  const { data, error, loading, refreshing, refresh } = useTask3Resource(load)
   if (!loading && !error && !data?.total && page === 1) return null
 
   return (
     <section className="arena-lobby-section" aria-labelledby="active-games-title">
       <header className="arena-section-head">
         <h2 id="active-games-title"><Clock3 aria-hidden="true" /> Your active games</h2>
-        <button className="btn ghost" type="button" onClick={refresh} disabled={loading}>Refresh</button>
+        <button className="btn ghost" type="button" onClick={refresh} disabled={loading || refreshing}>
+          Refresh {refreshing && <LoadingState label="Refreshing active games…" inline />}
+        </button>
       </header>
       {loading && <LoadingState label="Loading active games…" />}
       {error && <ErrorState title="Active games unavailable" message={error} onRetry={refresh} />}

@@ -37,33 +37,41 @@ export const authApi = {
 }
 
 export const usersApi = {
-  profile: async (username) => {
-    const profile = await get(`/users/${encodeURIComponent(username)}`, { auth: false })
+  profile: async (username, { signal } = {}) => {
+    const profile = await get(`/users/${encodeURIComponent(username)}`, { signal })
     const ratingHistory = Array.isArray(profile.ratingHistory) ? profile.ratingHistory : categories.map(category => ({
       category, points: profile.ratingHistory?.[category] ?? [],
     }))
     return { ...profile, stats: profileRecord(profile.stats), ratingHistory }
   },
-  games: async (username, { page = 1, category } = {}) => {
-    const data = await get(`/users/${encodeURIComponent(username)}/games?page=${page}${category ? `&category=${category}` : ''}`, { auth: false })
+  games: async (username, { page = 1, category, signal } = {}) => {
+    const data = await get(`/users/${encodeURIComponent(username)}/games?page=${page}${category ? `&category=${category}` : ''}`, { signal })
     return { ...data, items: data.items.map(displayGame), totalPages: Math.max(1, data.totalPages) }
   },
   history: (username, { page = 1, category } = {}) =>
     get(`/users/${username}/history?page=${page}${category ? `&category=${category}` : ''}`),
 }
 
+async function livePage(page, signal) {
+  const path = page === 1 ? '/games/live' : `/games/live?page=${page}`
+  const data = await get(path, { auth: false, signal })
+  return { ...data, items: data.items.map(displayGame) }
+}
+
 export const gamesApi = {
   active: (page, opts) => get(`/games/active?page=${page}&limit=6`, opts),
   pgn: async (gameId) => {
-    const result = await get(`/games/${encodeURIComponent(gameId)}/pgn`, { responseType: 'text', auth: false })
+    const result = await get(`/games/${encodeURIComponent(gameId)}/pgn`, { responseType: 'text' })
     return typeof result === 'string' ? { pgn: result, filename: `${gameId}.pgn` } : result
   },
+  visibility: (id, allowed) => request('PATCH', `/games/${encodeURIComponent(id)}/visibility`, { body: { allowed } }),
+  livePage,
   live: async (signal) => {
     const [data, platform] = await Promise.all([
-      get('/games/live', { auth: false, signal }),
+      livePage(1, signal),
       USE_MOCK ? null : get('/platform', { auth: false, signal }).catch(() => null),
     ])
-    return { ...data, items: data.items.map(displayGame), onlineCount: platform?.onlinePlayers ?? data.onlineCount }
+    return { ...data, onlineCount: platform?.onlinePlayers ?? data.onlineCount }
   },
   /** Simulated queue-confirm while the Socket.IO layer is pending. */
   match: (timeControl) => post('/games/match', { timeControl }),
@@ -73,7 +81,7 @@ export const challengesApi = {
   create: ({ timeControl, rated, colour, to }) =>
     post('/challenges', { timeControl, rated, colour, to }),
   list: (direction, page, opts) => get(`/challenges?direction=${direction}&page=${page}&limit=8`, opts),
-  inspect: (token) => get(`/challenges/${encodeURIComponent(token)}`, { auth: false }),
+  inspect: (token) => get(`/challenges/${encodeURIComponent(token)}`),
   accept: (token) => post(`/challenges/${encodeURIComponent(token)}/accept`, {}),
   close: (token, decision) => post(`/challenges/${encodeURIComponent(token)}/${decision}`, {}),
 }
@@ -86,6 +94,6 @@ export const friendsApi = {
 }
 
 export const leaderboardApi = {
-  list: (category, page = 1, limit = 10) =>
-    get(`/leaderboard?category=${category}&page=${page}&limit=${limit}`, { auth: false }),
+  list: (category, page = 1, limit = 10, { signal } = {}) =>
+    get(`/leaderboard?category=${category}&page=${page}&limit=${limit}`, { auth: false, signal }),
 }
