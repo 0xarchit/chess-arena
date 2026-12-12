@@ -3,7 +3,9 @@ name: Encrypted database backups
 on:
   schedule:
     - cron: '37 2 * * *'
+      timezone: 'Etc/UTC'
     - cron: '19 4 1 * *'
+      timezone: 'Etc/UTC'
   workflow_dispatch:
     inputs:
       operation:
