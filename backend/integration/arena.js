@@ -75,7 +75,7 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = response.headers.get('content-type')?.includes('json') ? await response.json() : await response.text();
-    return { status: response.status, body: data };
+    return { status: response.status, body: data, cache: response.headers.get('x-arena-cache') };
   }
   async function register(username) {
     const result = await request('/auth/register', {
@@ -239,6 +239,8 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.deepEqual(matchingLive.body.data.items.map(({ id }) => id), [gameId]);
   assert.equal((await request('/games/live?search=missing')).body.data.total, 0);
   assert.ok((await emit(spectator, 'watch:join', { gameId })).success);
+  await request('/games/live');
+  if (config.VALKEY_URL) assert.equal((await request('/games/live')).cache, 'HIT');
   assert.equal((await emit(spectator, 'game:move', { gameId, uci: 'e2e4', moveNo: 1 })).error.code, 'UNAUTHENTICATED');
   const white = match.colour === 'w' ? a : b;
   const other = white === a ? b : a;
@@ -248,7 +250,9 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.ok((await emit(white, 'game:move', { gameId, uci: 'e2e4', moveNo: 1 })).success);
   const confirmedMove = await firstMove;
   assert.equal(confirmedMove.clocks.w, 182000);
-  const liveGame = (await request('/games/live')).body.data.items.find(item => item.id === gameId);
+  const livePage = await request('/games/live');
+  if (config.VALKEY_URL) assert.equal(livePage.cache, 'HIT');
+  const liveGame = livePage.body.data.items.find(item => item.id === gameId);
   assert.equal(liveGame.fen, confirmedMove.fen);
   assert.equal(liveGame.turn, 'b');
   assert.equal(liveGame.moveNo, 1);
@@ -419,6 +423,8 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   assert.equal((await watchRematch()).error.code, 'NOT_FOUND');
   assert.equal((await consent(rematchId, bob.accessToken, true)).body.data.public, true);
   assert.equal((await watchRematch()).success, true);
+  await request('/games/live');
+  if (config.VALKEY_URL) assert.equal((await request('/games/live')).cache, 'HIT');
   const restoredPosition = event(a, 'game:state', state => state.id === rematchId && state.positionRevision === 1);
   const restoredOnOtherTab = event(rematchTab, 'game:state', state => state.id === rematchId && state.positionRevision === 1);
   const restoredForSpectator = event(rematchViewer, 'game:state', state => state.id === rematchId && state.positionRevision === 1);
@@ -434,6 +440,12 @@ test('Chess Arena API, realtime, and transactional persistence', { skip: !databa
   rematchTab.disconnect();
   assert.equal(reset.fen, reset.initialFen);
   assert.equal(reset.moveNo, 0);
+  const liveAfterTakeback = await request('/games/live');
+  if (config.VALKEY_URL) assert.equal(liveAfterTakeback.cache, 'HIT');
+  const preview = liveAfterTakeback.body.data.items.find(item => item.id === rematchId);
+  assert.equal(preview.fen, reset.fen);
+  assert.equal(preview.moveNo, 0);
+  assert.equal(preview.lastMove, null);
   assert.equal(reset.turn, 'w');
   assert.equal(reset.clockRunning, true);
   assert.equal(reset.takebackOffer, null);

@@ -19,7 +19,7 @@ export function traceValkey(name, run) {
   });
 }
 
-export function createValkeyConnection(url, { timeout = 75, connectTimeout = 1000, queueLimit = 32 } = {}) {
+export function createValkeyConnection(url, { timeout = 75, connectTimeout = 1000, queueLimit = 32, onFailure } = {}) {
   const client = url ? createClient({
     url,
     disableOfflineQueue: true,
@@ -34,18 +34,27 @@ export function createValkeyConnection(url, { timeout = 75, connectTimeout = 100
   function backoff() {
     retryAt = performance.now() + 5000;
   }
-  client?.on('error', backoff);
+  client?.on('error', () => {
+    backoff();
+    if (!connecting && !closed) onFailure?.('socket_error');
+  });
 
   function readyClient() {
     if (!client || closed || performance.now() < retryAt) return null;
     if (client.isReady) return client;
     if (!connecting && !client.isOpen) {
+      let timedOut = false;
       const timeout = setTimeout(() => {
+        timedOut = true;
         backoff();
+        onFailure?.('connect_timeout');
         if (client.isOpen) client.destroy();
       }, connectTimeout);
       timeout.unref();
-      connecting = client.connect().catch(backoff).finally(() => {
+      connecting = client.connect().catch(() => {
+        backoff();
+        if (!timedOut && !closed) onFailure?.('connect_error');
+      }).finally(() => {
         clearTimeout(timeout);
         connecting = undefined;
       });
@@ -55,6 +64,7 @@ export function createValkeyConnection(url, { timeout = 75, connectTimeout = 100
 
   return {
     configured: Boolean(client),
+    get backingOff() { return performance.now() < retryAt; },
     readyClient,
     async waitForClient() {
       const ready = readyClient();

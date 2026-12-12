@@ -6,12 +6,18 @@ import {
   JsonLogsSerializer, JsonMetricsSerializer, ProtobufLogsSerializer, ProtobufMetricsSerializer,
 } from '@opentelemetry/otlp-transformer';
 import { rateLimitPolicies } from './rate-limit.js';
+import { cacheAreaEvents, cacheAreas, cacheEvents } from './public-cache.js';
 
 const bounds = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 3000, 10000, 30000, 60000];
-const timings = ['move_ack', 'match_wait', 'timeout_delay', 'event_loop_delay', 'review_wait', 'rate_limit_valkey_latency'];
+const timings = [
+  'move_ack', 'match_wait', 'timeout_delay', 'event_loop_delay', 'review_wait', 'rate_limit_valkey_latency',
+  'cache_get_latency', 'cache_set_latency',
+];
 const gauges = ['match_queue_size', 'review_queue_size', 'match_candidate_checks'];
 const counters = [
   'cache_hits', 'cache_misses', 'cache_unavailable',
+  ...cacheAreas.flatMap(area => cacheAreaEvents.map(event => `cache_${area}_${event}`)),
+  ...cacheEvents.map(event => `cache_${event}`),
   'rate_limit_valkey_errors', 'rate_limit_valkey_timeouts', 'rate_limit_fallback', 'rate_limit_recovery_unavailable',
   ...rateLimitPolicies.map(policy => `rate_limit_denied_${policy}`),
 ];
