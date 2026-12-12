@@ -78,7 +78,8 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
       const [games, total] = await Promise.all([
         Game.aggregate([
           { $match: filter }, { $sort: gameOrder(sort) }, { $skip: (page - 1) * limit }, { $limit: limit },
-          { $project: { ...liveProjection, moveNo: { $size: { $ifNull: ['$moves', []] } },
+          { $project: { ...liveProjection, deadlineAt: 1, moveNo: { $size: { $ifNull: ['$moves', []] } },
+            positionRevision: { $size: { $ifNull: ['$takebacks', []] } },
             lastUci: { $arrayElemAt: ['$moves.uci', -1] } } },
         ]),
         Game.countDocuments(filter),
@@ -86,20 +87,27 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
       const players = await playerViews(games);
       return {
         page, limit, total, totalPages: Math.ceil(total / limit),
-        items: games.map(({ fen, turn, moveNo, lastUci, ...game }) => ({
-          ...summary(game, players), fen, turn, moveNo,
+        items: games.map(({ fen, turn, moveNo, positionRevision, deadlineAt, lastUci, ...game }) => ({
+          ...summary(game, players), fen, turn, moveNo, positionRevision, deadlineAt,
           lastMove: lastUci ? { from: lastUci.slice(0, 2), to: lastUci.slice(2, 4) } : null,
         })),
       };
     };
     const cacheable = page === 1 && limit === 20 && !search && sort === '-createdAt';
     for (;;) {
-      const revision = publicCache.liveVisibilityRevision;
-      const { data, status } = cacheable
-        ? await publicCache.read('live', '', 5, load) : { data: await load(), status: 'BYPASS' };
-      if (revision !== publicCache.liveVisibilityRevision) continue;
+      const revision = publicCache.liveRevision;
+      const { data, status } = await publicCache.read('live', cacheable ? '' : undefined, 5, load);
+      if (revision !== publicCache.liveRevision) continue;
+      const previews = data.items.map(publicCache.livePreview);
+      if (previews.some(item => new Date(item.deadlineAt).getTime() <= Date.now())) {
+        publicCache.invalidate('live');
+        continue;
+      }
+      publicCache.recordOutcome('live', status);
       res.set('X-Arena-Cache', status);
-      return ok(res, { ...data, items: data.items.map(game => ({ ...game, viewers: realtime.viewers(game.id) })) });
+      return ok(res, { ...data, items: previews.map(({ positionRevision, deadlineAt, ...game }) => ({
+        ...game, viewers: realtime.viewers(game.id),
+      })) });
     }
   });
   routes.get('/games/active', auth.player, async (req, res) => {
@@ -226,9 +234,10 @@ export function arenaRoutes({ auth, games, analysis, challenges, realtime, confi
         })),
       };
     };
-    const { data, status } = query.page === 1 && !query.search && [10, 20].includes(query.limit)
-      ? await publicCache.read('leaderboard', `${query.category}:${query.limit}`, 30, load)
-      : { data: await load(), status: 'BYPASS' };
+    const variant = query.page === 1 && !query.search && [10, 20].includes(query.limit)
+      ? `${query.category}:${query.limit}` : undefined;
+    const { data, status } = await publicCache.read('leaderboard', variant, 30, load);
+    publicCache.recordOutcome('leaderboard', status);
     res.set('X-Arena-Cache', status);
     ok(res, data);
   });

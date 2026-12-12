@@ -110,9 +110,10 @@ export function createArena(config) {
   const auth = createAuth(config, realtime.disconnectSession, publicCache, realtime.disconnectUser, rateLimits);
   const games = createGameService(config, result => {
     const { game, moved, started, ended, voided, takeback, visibilityChanged } = result;
-    if (visibilityChanged) publicCache.invalidateLiveVisibility();
-    else if (isPublicGame(game) && (moved || started || ended || voided || takeback?.type === 'accept')) {
+    if (visibilityChanged || (isPublicGame(game) && (started || ended || voided))) {
       publicCache.invalidate('live');
+    } else if (isPublicGame(game) && (moved || takeback?.type === 'accept')) {
+      publicCache.updateLivePreview(game);
     }
     if (game.rated && (ended || voided)) publicCache.invalidate('leaderboard');
     return realtime.publish(result);

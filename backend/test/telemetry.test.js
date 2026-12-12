@@ -34,6 +34,9 @@ test('OTLP uses the configured protocol and decodes standard headers', async t =
       OTEL_EXPORTER_OTLP_HEADERS: 'Authorization=Basic%20dGVzdA==,X-Source=local%2Ctest',
     }));
     telemetry.observe('move_ack', 23);
+    telemetry.observe('cache_get_latency', 8);
+    telemetry.count('cache_live_hit');
+    telemetry.count('cache_set_error');
     telemetry.failure('analysis');
     await telemetry.close();
     const [metrics, logs] = requests.splice(0);
@@ -47,9 +50,13 @@ test('OTLP uses the configured protocol and decodes standard headers', async t =
     }
     if (protocol === 'http/json') {
       const { resourceMetrics } = JSON.parse(new TextDecoder().decode(metrics.body));
-      const histogram = resourceMetrics[0].scopeMetrics[0].metrics[0].histogram;
+      const exported = new Map(resourceMetrics[0].scopeMetrics[0].metrics.map(metric => [metric.name, metric]));
+      const histogram = exported.get('arena.move_ack').histogram;
       assert.equal(Number(histogram.dataPoints[0].count), 1);
       assert.equal(histogram.dataPoints[0].sum, 23);
+      assert.equal(exported.get('arena.cache_get_latency').histogram.dataPoints[0].sum, 8);
+      assert.equal(exported.get('arena.cache_live_hit').sum.dataPoints[0].asDouble, 1);
+      assert.equal(exported.get('arena.cache_set_error').sum.dataPoints[0].asDouble, 1);
     }
   }
 });
