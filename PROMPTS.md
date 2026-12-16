@@ -855,3 +855,281 @@ Start by inspecting the existing repository, then execute the redesign.
 ## Implementation summary
 
 The redesign builds on the existing React routes, authoritative game snapshots, Socket.IO clock and move events, and Stockfish Web Worker. It updates the lobby, match room, AI play, review, account screens, and moderation. The live-game preview fields are delivered through a separate backend PR.
+
+---
+
+<!-- 0xarchit prompt-records: main-agent and parallel-side-agent -->
+
+# Main Agent Prompt
+
+**By:** 0xarchit
+
+## Prompt 1 — Problem Statement Review (Read-Only)
+
+**Intent:** Understand the examination brief and establish the implementation priorities before making changes.
+
+**Prompt:**
+
+> Please review `ps.md` for the Online Chess Arena project (PS 02) in read-only mode. Do not modify any files. Summarize the document's structure and content, including the project overview, P0/P1/P2 functional requirements, user roles, REST API and Socket.IO contracts, MongoDB design, game and rating rules, UI requirements, submission deliverables, and evaluation rubric.
+
+**Constraints applied:** Read-only access; findings grounded in the project brief.
+
+**Outcome produced:** A structured baseline of the required features, with P0 requirements, role permissions, gameplay rules, real-time events, Elo calculations, and rubric priorities identified for implementation.
+
+---
+
+## Prompt 2 — Local Browser AI Implementation
+
+**Intent:** Build the browser-side chess engine as an isolated, testable component.
+
+**Prompt:**
+
+> Implement the local chess AI under `localai/` using Stockfish WebAssembly inside a Web Worker. Provide a clean UCI bridge, handle engine initialization and cancellation, keep computation off the main thread, and restrict the feature to unrated Player-vs-AI games. Add a minimal validation interface and commit the work on a separate branch once the core engine flow is functional.
+
+**Constraints applied:** Keep the initial work inside `localai/`; prioritize working engine logic over production UI styling.
+
+**Outcome produced:** A browser-side WASM engine component with a worker boundary, test interface, and branch-based progress commits ready for later frontend integration.
+
+---
+
+## Prompt 3 — Backend Gap Audit and Completion
+
+**Intent:** Determine what remains missing from the server implementation and complete the required backend work.
+
+**Prompt:**
+
+> Compare the current `backend/` implementation with `ps.md` and produce a gap list of missing server features. Implement the remaining requirements using Express, Mongoose, MongoDB, JWT authentication, Zod validation, Socket.IO, and the configured environment variables. Cover server-authoritative moves and clocks, matchmaking, challenges, Elo and rating history, game history, moderation, and consistent API error handling. Use separate branches and focused commits.
+
+**Constraints applied:** Implement real features and remaining requirements rather than placeholder tests or mock behavior.
+
+**Outcome produced:** A backend feature audit, prioritized implementation list, and completed server work organized through reviewable commits and pull requests.
+
+---
+
+## Prompt 4 — Git Integration and History Cleanup
+
+**Intent:** Reconcile parallel work safely while preserving clear ownership and reviewable history.
+
+**Prompt:**
+
+> Use the GitHub CLI to reconcile the required pull requests. Resolve conflicts, preserve attribution with an appropriate co-author trailer, merge through GitHub, and pull the synchronized `main` branch locally. Split the large frontend change into atomic commits and verify the final repository state.
+
+**Constraints applied:** Do not rewrite `PROMPTS.md`; use GitHub-based merges where requested and resolve conflicts carefully.
+
+**Outcome produced:** Reconciled branches, clean attribution, atomic commit history, and a locally synchronized `main` branch.
+
+---
+
+## Prompt 5 — Frontend Integration Verification
+
+**Intent:** Verify frontend behavior against the actual backend contract and close functional gaps.
+
+**Prompt:**
+
+> Audit the React frontend against the backend REST and Socket.IO contracts. Fix mismatches in authentication payloads, rating-history rendering, PGN responses, matchmaking feedback, time-control selection, lobby layout, and friend management permissions. Ensure aborted rated games are not displayed as Rated in profile history when Elo updates are skipped. Run the frontend tests and production build after the fixes.
+
+**Constraints applied:** Preserve existing working flows while correcting integration and display inconsistencies.
+
+**Outcome produced:** Frontend API and socket mismatches resolved, friendship permissions made symmetric, aborted-game status corrected, and verification completed with tests and a production build.
+
+---
+
+## Prompt 6 — Frontend Visual Redesign
+
+**Intent:** Improve the product's visual quality and usability without changing the core game contract.
+
+**Prompt:**
+
+> Rework the landing page and interior screens into a cohesive chess-focused interface with 3D-style motion and clear visual hierarchy. Remove the drag-to-rotate hint, improve the login page and demo-account autofill behavior, add a favicon, make the lobby responsive without oversized side panels, and replace generic loading text with accessible chess-themed animated loaders.
+
+**Constraints applied:** Keep the interface usable on desktop and mobile; avoid unnecessary changes to game logic.
+
+**Outcome produced:** A more polished landing experience, updated authentication and lobby screens, favicon support, responsive sponsored layouts, and chess-themed loading states.
+
+---
+
+## Prompt 7 — Architecture and Stack Documentation
+
+**Intent:** Document the implemented system clearly for contributors and evaluators.
+
+**Prompt:**
+
+> Update `README.md` to open-source quality. Add a technology-stack table and a collapsible Architecture section containing Mermaid diagrams for the data-flow diagram, high-level design, and low-level design. Document the actual MERN and Socket.IO architecture, MongoDB persistence, browser WASM engine, Valkey usage, observability, and deployment topology.
+
+**Constraints applied:** Diagrams and documentation must describe the real implementation rather than an intended architecture.
+
+**Outcome produced:** A complete project README with stack details, architecture diagrams, operational notes, and clear explanations of where Valkey and the browser engine are used.
+
+---
+
+## Prompt 8 — Production Hardening
+
+**Intent:** Prepare the application for safer deployment and lower operational risk.
+
+**Prompt:**
+
+> Implement the approved production-hardening plan. Validate asset requests against the configured `CLIENT_URL`, source demo credentials from environment variables, support Backblaze B2 configuration using the `B2_` prefix, replace the email provider with Maileroo using environment configuration, wire OpenTelemetry variables, exclude unused Stockfish assets from the production build, support real admin provisioning, and connect backup and restore Healthchecks. Keep secrets out of version control and configure CI variables through GitHub Actions.
+
+**Constraints applied:** No hardcoded credentials; preserve local development behavior while tightening production defaults.
+
+**Outcome produced:** Origin-protected static assets, environment-driven demo credentials, Backblaze B2 and Maileroo support, telemetry wiring, admin provisioning, backup verification hooks, and a leaner production Docker build.
+
+---
+
+## Prompt 9 — System Design and Production Plan
+
+**Intent:** Turn the remaining backlog and production ideas into an actionable, dependency-aware plan.
+
+**Prompt:**
+
+> Create `__local__/plan.md` with a practical free-tier production plan for Railway and Aiven Valkey. Include the remaining `ps.md` backlog items such as premoves and engine hints, caching and rate-limiting improvements, deployment reliability, observability, admin-panel improvements, and implementation order with dependencies. Prefer services without restrictive monthly limits and keep Railway as the primary hosting platform.
+
+**Constraints applied:** Use free-tier or low-cost services; make the plan practical for the project's scope.
+
+**Outcome produced:** A phased production-readiness plan covering architecture, reliability, caching, rate limiting, observability, admin tooling, and game-feature backlog.
+
+---
+
+## Prompt 10 — Match Privacy and Operational Visibility
+
+**Intent:** Make public watching an explicit user choice and improve operational visibility without breaking free-tier hosting constraints.
+
+**Prompt:**
+
+> Implement private-by-default match visibility with explicit player controls and intentional public live watching. Ensure visibility changes invalidate public listings and revoke spectator access. Evaluate Railway and OpenTelemetry metrics for Grafana Cloud without adding polling that prevents Railway from sleeping. Add a public live-games preview showing three games and a separate view for all live games.
+
+**Constraints applied:** Privacy must be enforced by the backend; observability must not keep an idle Railway service awake.
+
+**Outcome produced:** Match visibility controls with invalidation and spectator enforcement, a three-game live preview with a full listing dialog, and an observability approach aligned with Railway's request-driven hosting model.
+
+---
+
+## Prompt 11 — Platform-Wide Token-Bucket Rate Limiting
+
+**Intent:** Protect shared backend resources under concurrent traffic while remaining resilient during cache outages.
+
+**Prompt:**
+
+> Design and implement a platform-wide token-bucket rate limiter backed by Aiven Valkey and `@redis/client`. Use atomic Lua or EVAL scripts for concurrent requests, define per-IP and per-account policies, and keep a bounded in-memory fallback for ordinary traffic during a Valkey outage. Preserve shared-only enforcement for recovery-email quotas. Document limits, retry behavior, and failure modes before implementation.
+
+**Constraints applied:** Rate-limit decisions must be consistent across requests and degrade safely; shared recovery quotas must not fall back to per-process state.
+
+**Outcome produced:** A Valkey-backed token-bucket implementation with atomic shared checks, local fallback for ordinary traffic, explicit recovery-email unavailability handling, telemetry counters, and documented policies.
+
+---
+
+## Prompt 12 — Hosted Load-Test Summary
+
+**Intent:** Record system behavior under realistic hosted load using measured evidence.
+
+**Prompt:**
+
+> Summarize the supplied 10-minute hosted load-test data, including cache hits, misses, unavailable responses, MongoDB fallbacks, request throughput, and platform capacity observations. Add a clearly labeled stress-test section to `README.md`. Present only measured values with denominators and wait for approval before committing the documentation update.
+
+**Constraints applied:** Do not infer performance from local tests or present unsupported claims.
+
+**Outcome produced:** A measured stress-test summary with cache outcomes, throughput context, and platform observations documented in the README after approval.
+
+---
+
+## Prompt 13 — Valkey Availability and Cache Review
+
+**Intent:** Evaluate cache reliability and effectiveness against current client and managed-service behavior before changing it.
+
+**Prompt:**
+
+> Review the Valkey integration against the installed `@redis/client` behavior and official Aiven Valkey guidance. Audit connection lifecycle, command timeouts, queue bounds, backoff behavior, TTLs, invalidation, cache hit rate, memory policy, and idle connection handling. Improve availability and cache efficiency while preserving correctness for private games, visibility changes, deadlines, and leaderboard updates. Keep the deployment single-instance where local previews or revisions are used, avoid background polling, and verify changes with unit, integration, and disposable Valkey tests on a feature branch.
+
+**Constraints applied:** Ground recommendations in the current codebase and official documentation; avoid unsafe retries for non-idempotent commands and do not disturb rate-limiter semantics unnecessarily.
+
+**Outcome produced:** A code-grounded cache audit covering connection startup, failure backoff, write isolation, preview invalidation, key coverage, TTLs, and single-instance assumptions; implementation was limited to verified, low-risk changes and the remaining cache work was kept scoped for review.
+
+---
+
+# Parallel Side Agent 1 Prompt
+
+**By:** 0xarchit
+
+---
+
+## Prompt 1 — Problem Statement Review (Read-Only)
+
+**Intent:** Understand the examination brief before any implementation discussion.
+
+**Prompt:**
+
+> Please review the problem statement document (`ps.md`) for the Online Chess Arena project (PS 02) in read-only mode. Do not modify any files. Summarize the document's structure and content, including the project overview, functional requirements and their priorities (P0/P1/P2), user roles, API and Socket.IO specifications, database design, business rules and formulas, design system, submission deliverables, and evaluation rubric.
+
+**Constraints applied:** Read-only access; no edits, no other files opened.
+
+**Outcome produced:** A structured summary of the full 19-page brief, organised by section, with the P0 requirements, socket event contract, Elo/classification formulas, and rubric weights called out explicitly.
+
+---
+
+## Prompt 2 — Initial Codebase Progress Audit
+
+**Intent:** Establish what had actually been built against the brief at that point in the project.
+
+**Prompt:**
+
+> Please inspect the current codebase and report the implementation status against the problem statement. Cover each major component (frontend, backend, and the local AI engine), indicate which P0/P1/P2 requirements are implemented, partially implemented, or missing, and identify any integration issues between the frontend and backend. Remain in read-only mode.
+
+**Constraints applied:** Findings must be grounded in the actual files and git history; unsupported claims are not acceptable.
+
+**Outcome produced:** A component-by-component status report identifying a near-complete backend, a largely unfinished frontend (game room, AI play, and review screens still placeholders), three concrete frontend and backend contract mismatches (login payload, rating-history shape, PGN response format), and the rubric areas consequently at risk.
+
+---
+
+## Prompt 3 — Updated Codebase Re-Assessment (Delta Review)
+
+**Intent:** Re-evaluate progress after substantial further development, and verify the earlier findings rather than re-deriving them from scratch.
+
+**Prompt:**
+
+> Please re-inspect the updated codebase and report how the project now stands. Specifically: confirm whether the gaps identified in the earlier audit have been resolved, assess current coverage of the P0/P1/P2 requirements, verify the integration of the local browser AI engine into the frontend, and where feasible validate the state of the project by running the existing test suites and production build. Remain in read-only mode with respect to source files.
+
+**Constraints applied:** Every progress claim must be traceable to current evidence (commits, routes, or executed tests/builds); anything that could not be exercised (for example, suites requiring a provisioned database) must be reported as unverified rather than assumed working.
+
+**Outcome produced:** A delta report confirming the earlier blockers were resolved (live game room, AI play, review, and admin screens implemented; contract mismatches fixed; deployment and CI in place, releases to v1.3.4), with backend (11/11) and frontend (12/12) unit tests and the production build executed successfully. Residual process risks were also noted: commit-history imbalance across contributors, `PROMPTS.md` format, and stray untracked files.
+
+---
+
+# Parallel Side Agent 2 Prompt
+
+**By** 0xarchit
+
+## Prompt 1 — Container deployment and versioned CI
+
+> Have the backend serve the built frontend alongside the API and Socket.IO. Package the application as a single deployable Docker image. Configure GitHub Actions to verify the build and publish the image on version tags. Investigate the Railway startup and routing errors using the deployment logs and configured port.
+
+**Outcome.** One container serves the application. Tagged builds publish to GHCR, and the Railway routing issue was traced to the service's listening port.
+
+## Prompt 2 — Railway tracing and Grafana coexistence
+
+> Diagnose why Railway shows edge spans without application spans. Explain the endpoint validation failure before editing code. Set up application and dependency tracing, keep Grafana metrics and logs flowing, and identify the Railway environment variables required for both paths. Verify against a deployed image.
+
+**Outcome.** Version `v1.3.2` carried the tracing changes, with separate configuration for Railway traces and Grafana metrics and logs.
+
+## Prompt 3 — Production observability dashboard
+
+> Build a Railway dashboard with KPIs at the top, followed by CPU, memory, network and project cost. Add move acknowledgement, event-loop and cache panels where data is available. Check which Valkey signals Railway can display and verify memory usage against the provider's quota.
+
+**Outcome.** The Railway dashboard gained infrastructure and application panels plus a Valkey DNS lookup panel. Valkey memory usage and quota were checked directly against Aiven.
+
+## Prompt 4 — Valkey reliability and local verification
+
+> Turn the earlier Valkey investigation into a local implementation plan. Reproduce cache availability failures, check whether live-list invalidation is causing unnecessary misses, and compare the old and new behavior using disposable services. Record results before merging. Once verified, open a pull request and publish `v1.3.4`.
+
+**Outcome.** Write failures stopped suppressing healthy reads, and warmed live lists continued serving current board previews after moves and takebacks. The change was merged in PR #39 and released as `v1.3.4`.
+
+## Prompt 5 — Nightly backup timing
+
+> Compare the GitHub Actions backup cron with Healthchecks. Investigate the late and missing runs and whether the observed offset points to a timezone issue. Apply the UTC schedule change directly on `main` and run a backup to cover the missed window.
+
+**Outcome.** Both backup schedules now declare `Etc/UTC`. The manual run completed the encrypted snapshot upload, verification and Healthchecks notification. The manual run did not verify the next scheduled trigger.
+
+## Prompt 6 — Feature audit against the problem statement
+
+> Reanalyse Chess Arena against `ps.md`. Create a table covering all feature IDs and their implementation status, with code references and remaining work. Include screen, API, data-model and submission requirements. Run the existing tests and report which scenarios still need verification.
+
+**Outcome.** The audit mapped all 21 functional requirements, identified cheat flagging as partial, and documented access-policy differences and submission gaps. Backend unit and integration tests, frontend tests, smoke checks and the production build passed.
