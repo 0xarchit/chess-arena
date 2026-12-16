@@ -116,7 +116,7 @@ Create a separate administrator for report decisions, bans, and rating reversals
 | Chess engine | Stockfish 19 Lite, WebAssembly, Web Workers, UCI | Browser search for AI moves and hints. A server subprocess evaluates completed games for review. |
 | Identity | JWT, bcryptjs, `logins` collection | Signed access tokens, hashed passwords, and rotating refresh tokens. |
 | Persistence | MongoDB Atlas, Mongoose 9 | Game snapshots, clock deadlines, Elo history, moderation audits, and review jobs. |
-| API quotas and public cache | Aiven for Valkey, @redis/client | Shared REST token buckets and short-lived caching for lobby and leaderboard queries. |
+| API quotas and public cache | Redis, @redis/client | Shared REST token buckets and short-lived caching for lobby and leaderboard queries. The service connects through `VALKEY_URL`. |
 | Recovery and coaching | Maileroo, optional OpenAI-compatible API | Sends password-reset emails and can explain moves using Stockfish analysis. |
 | Observability | OpenTelemetry, Railway Tracing, Grafana Cloud | Traces app requests and dependencies in Railway and exports app metrics and errors to Grafana. |
 | Hosting and releases | Docker, GitHub Actions, GitHub Container Registry, Railway | Builds and verifies tagged images. Railway serves the built frontend and API from the same container. |
@@ -126,9 +126,9 @@ Create a separate administrator for report decisions, bans, and rating reversals
 
 - **Server authority.** Moves carry a UCI move, the expected ply, and a position revision that changes after a takeback. The server checks whose turn it is and computes time from its own clock. Reconnecting clients receive the current FEN, moves, and clocks. PGNs are generated from recorded game data.
 - **Session and role checks.** The API checks the current session and role behind each access token. Moderation decisions and their audit entries are committed together. The demo admin has read-only access to sample data.
-- **API rate limits.** Valkey stores token buckets for the shared client IP, guests, and verified accounts. Sign-in, recovery, review submission, and coaching have tighter quotas. Socket.IO applies its own event limits. [Rate-limit policies](backend/README.md#api-rate-limits)
+- **API rate limits.** Redis stores token buckets for the shared client IP, guests, and verified accounts. Sign-in, recovery, review submission, and coaching have tighter quotas. Socket.IO applies its own event limits. [Rate-limit policies](backend/README.md#api-rate-limits)
 - **Local search and durable reviews.** The browser sends the current FEN and search level to Stockfish. Hints highlight the suggested squares. Review jobs persist in MongoDB and can be reclaimed when their lease expires.
-- **Single-instance operation.** Matchmaking and socket presence live in the server process. Game state and deadlines survive restarts in MongoDB. If Valkey is unavailable, public reads fall back to MongoDB.
+- **Single-instance operation.** Matchmaking and socket presence live in the server process. Game state and deadlines survive restarts in MongoDB. If Redis is unavailable, public reads fall back to MongoDB.
 
 [Frontend](frontend/README.md) · [Backend](backend/README.md) · [Standalone browser engine](localai/README.md)
 
@@ -166,7 +166,7 @@ The data stores below group MongoDB collections by responsibility. [Database mod
 ```mermaid
 flowchart TB
     accTitle: Chess Arena level one data flow
-    accDescr: The account, game, review, and moderation processes use MongoDB. REST traffic also checks API quotas in Valkey.
+    accDescr: The account, game, review, and moderation processes use MongoDB. REST traffic also checks API quotas in Redis.
     Player["Player"]
     Spectator["Spectator"]
     Moderator["Moderator"]
@@ -179,7 +179,7 @@ flowchart TB
     Games[("D2 Games, chat and rating history")]
     Reviews[("D3 Review jobs and analysis")]
     Reports[("D4 Reports and moderation audits")]
-    Quotas[("D5 REST quotas in Valkey")]
+    Quotas[("D5 REST quotas in Redis")]
 
     Player <-->|"Sign-in, reset, tokens"| Identity
     Moderator <-->|"Sign-in and tokens"| Identity
@@ -209,7 +209,7 @@ flowchart TB
 ```mermaid
 flowchart TB
     accTitle: Chess Arena application components
-    accDescr: The React app runs a Stockfish worker in the browser. One Railway container hosts the API, Socket.IO, game logic, and review runner. The API uses Valkey for quotas and public reads.
+    accDescr: The React app runs a Stockfish worker in the browser. One Railway container hosts the API, Socket.IO, game logic, and review runner. The API uses Redis for quotas and public reads.
     subgraph Browser["Browser"]
         UI["React app"]
         LocalEngine["Stockfish WASM Web Worker"]
@@ -231,14 +231,14 @@ flowchart TB
     end
 
     Atlas[("MongoDB Atlas")]
-    Valkey[("Aiven for Valkey")]
+    Redis[("Redis")]
     UI <-->|"HTTPS"| HTTP
     UI <-->|"Socket.IO events"| Realtime
     HTTP <-->|"Accounts, sessions and moderation"| Atlas
     Game <-->|"Moves, clocks and ratings"| Atlas
     Review <-->|"Review jobs and results"| Atlas
-    HTTP <-->|"Cached public reads"| Valkey
-    Limits <-->|"Atomic quota checks"| Valkey
+    HTTP <-->|"Cached public reads"| Redis
+    Limits <-->|"Atomic quota checks"| Redis
 ```
 
 #### Releases, backups, and monitoring
@@ -281,18 +281,18 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     accTitle: REST rate limiting
-    accDescr: The API checks IP and account budgets in Valkey. Local limits cover ordinary traffic during a Valkey outage.
+    accDescr: The API checks IP and account budgets in Redis. Local limits cover ordinary traffic during a Redis outage.
     participant Client
     participant API as Express API
-    participant Valkey
+    participant Redis
 
     Client->>API: REST request
-    API->>Valkey: Check client IP and guest budgets
+    API->>Redis: Check client IP and guest budgets
     opt Protected route passes the IP check
         API->>API: Verify session and account
-        API->>Valkey: Check account and route budgets
+        API->>Redis: Check account and route budgets
     end
-    opt Valkey is unavailable
+    opt Redis is unavailable
         API->>API: Apply local quotas and provider fallback
     end
     alt A quota is exhausted
@@ -513,6 +513,22 @@ The client move latency percentiles use the last 2,048 successful acknowledgemen
 - **Grafana.** The 15-minute dashboard capture covering the run showed a server-side move acknowledgement p95 of 587 ms, an event loop delay p95 of 49.3 ms, and a 49.8% cache hit ratio among hits and misses.
 - **Railway.** The dashboard showed approximately 3,610 requests, 14,700 application spans, and zero server errors. CPU peaked near 0.35 cores and memory near 210 MiB. Network ingress peaked near 200 KiB/s and egress near 50 KiB/s. The aggregate response-time distribution showed a p50 of 119 ms, a p90 of 394 ms, and a p99 of 588 seconds. The request types behind the p99 remain unverified.
 
+## 5-minute Redis follow-up on v1.3.4
+
+The Railway deployment switched `VALKEY_URL` from Valkey to Redis while running v1.3.4. The follow-up used 20 bot players in unrated 3+2 games, peaked at 10 concurrent games and 25 spectators, and completed 13 games. The bot dashboard recorded 3,021 spectator move updates, zero spectator errors, and 895 successful public reads at an average of 3.0 reads/s. [v1.3.4 release](https://github.com/0xarchit/chess-arena/releases/tag/v1.3.4)
+
+| Operation | Successful | Client p50 | Client p95 |
+| --- | ---: | ---: | ---: |
+| Live games list | 448 | 242 ms | 426 ms |
+| Blitz leaderboard | 447 | 241 ms | 328 ms |
+| Move acknowledgements | 1,200 | 602 ms | 731 ms |
+
+The bot dashboard reported zero errors and zero HTTP 429s for these operations. It counted **820 hits, 75 misses, and zero unavailable responses**, a **91.6% hit rate across 895 public reads**. Grafana's rolling five-minute window showed **91.9%** (825 hits and 73 misses), server-side move acknowledgement p95 of **499 ms**, and event-loop delay p95 of **48.8 ms**.
+
+Railway's five-minute window showed **888 requests, zero server errors, and approximately 3,590 application spans**. Its aggregate response-time p99 was about **301 seconds**. The request types behind that figure remain unverified.
+
+Both public-read endpoints had lower client p95 latency than in the earlier Valkey-backed run. This comparison also includes the cache changes in v1.3.4 and a shorter run with fewer concurrent games and spectators.
+
 ## Deployment
 
 The Docker image serves the frontend, REST API, Socket.IO, and engine assets on one origin. To try the image locally, point `MONGO_URI` in your env file at a database reachable **from the container**, such as Atlas. A loopback address inside the container refers to the container itself. From the repository root, run the following commands, then open http://localhost:10000.
@@ -542,7 +558,7 @@ Nightly Atlas backups and a monthly restore drill can run on standard GitHub run
 | `ANALYSIS_DEPTH` | Server-side Stockfish review depth. The default is `12`. |
 | `MAILEROO_API_KEY`, `MAILEROO_SENDER` | Optional recovery email via Maileroo. Saved recovery codes also work without a mail provider. |
 | `AI_API_KEY`, `AI_API_URL`, `AI_MODEL` | Optional external coach. Without a provider, the coach explains the move using Stockfish’s evaluation and suggested line. |
-| `VALKEY_URL`, `RATE_LIMIT_NAMESPACE` | Shared rate limits and public response cache. Set a distinct namespace when environments share the same Valkey service. |
+| `VALKEY_URL`, `RATE_LIMIT_NAMESPACE` | Set `VALKEY_URL` to the Redis or Valkey connection URI for shared rate limits and the public response cache. Set a distinct namespace when environments share the same store. |
 
 [Backend settings and defaults](backend/.env.example) · [Frontend settings and defaults](frontend/.env.example)
 
